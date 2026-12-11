@@ -275,6 +275,7 @@ export default function OverviewView({
   onNavigateToSubject,
   onSwitchTab,
   onToast,
+  onPreviewResource,
 }) {
   const [scheduleMode, setScheduleMode] = useState('today');
   const [weekOverrides, setWeekOverrides] = useState([]);
@@ -952,9 +953,8 @@ export default function OverviewView({
                 onClick={() =>
                   onToast?.({
                     type: 'success',
-                    title: 'Opening Batch Google Drive folder',
-                    message:
-                      'Please name your file with the subject code (e.g., PH11CT01_Lasers.pdf).',
+                    title: 'Opening Batch 2030 Google Drive folder',
+                    message: 'Please include the subject code in your file name.',
                   })
                 }
                 className="inline-flex items-center gap-2 rounded-xl bg-[#FFF7E8] px-3 py-2 text-sm font-medium text-[#734A00] ring-1 ring-[#FFCD71]/60 transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
@@ -967,20 +967,28 @@ export default function OverviewView({
 
               {visibleNotes.length > 0
                 ? visibleNotes.map((note) => (
-                    <a
+                    <button
                       key={note.id}
-                      href={note.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center gap-2 rounded-xl bg-[#FFF7E8] px-3 py-2 text-sm font-medium text-[#734A00] transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:hover:bg-[#382D1C]"
+                      type="button"
+                      onClick={() =>
+                        onPreviewResource?.({
+                          title: note.title,
+                          subtitle: `${note.subjectCode} · ${note.module} · ${note.type}`,
+                          subjectCode: note.subjectCode,
+                          url: note.url,
+                          previewUrl: note.previewUrl,
+                          downloadUrl: note.downloadUrl,
+                        })
+                      }
+                      className="inline-flex max-w-full items-center gap-2 rounded-xl bg-[#FFF7E8] px-3 py-2 text-left text-sm font-medium text-[#734A00] transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:hover:bg-[#382D1C]"
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FFCD71]/70 text-[#734A00] dark:bg-[#F5A623]/30 dark:text-[#FFCD71]">
-                        <Plus className="h-3 w-3" />
+                        <FileText className="h-3 w-3" />
                       </span>
                       <span className="truncate">
                         {note.subjectCode} · {note.title}
                       </span>
-                    </a>
+                    </button>
                   ))
                 : OFFICIAL_SUBJECTS_LIST.slice(0, 6).map((sub) => (
                     <button

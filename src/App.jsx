@@ -251,6 +251,7 @@ export default function App() {
                     onNavigateToSubject={handleNavigateToSubject}
                     onSwitchTab={handleTabChange}
                     onToast={addToast}
+                    onPreviewResource={setPreviewResource}
                   />
                 )}
 

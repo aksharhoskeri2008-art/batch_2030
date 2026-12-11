@@ -18,7 +18,10 @@ import {
   MATERIAL_TYPE_STYLES,
 } from '../utils/formatters';
 import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
-import { BATCH_DRIVE_UPLOAD_URL } from '../config/links';
+import {
+  getUploadFolderUrl,
+  SUBJECT_DRIVE_FOLDERS,
+} from '../config/links';
 
 const DEFAULT_MODULES = ['Mod 1', 'Mod 2', 'Mod 3', 'Mod 4', 'Mod 5', 'Mod 6'];
 const DEFAULT_MATERIAL_TYPES = [
@@ -44,12 +47,28 @@ export default function NotesVaultView({
   onToast,
   onPreviewResource,
 }) {
+  const activeUploadUrl = getUploadFolderUrl(selectedSubject);
+  const isSubjectFolder =
+    selectedSubject !== 'ALL' && Boolean(SUBJECT_DRIVE_FOLDERS[selectedSubject]);
+
   const handleDriveUploadClick = () => {
     onToast?.({
       type: 'success',
-      title: 'Opening Batch Google Drive folder',
-      message:
-        'Please name your file with the subject code (e.g., PH11CT01_Lasers.pdf).',
+      title: isSubjectFolder
+        ? `Opening ${selectedSubject} Google Drive folder`
+        : 'Opening Batch 2030 Google Drive folder',
+      message: 'Please include the subject code in your file name.',
+    });
+  };
+
+  const handleOpenInAppPreview = (item) => {
+    onPreviewResource?.({
+      title: item.title,
+      subtitle: `${item.subjectCode} · ${item.module} · ${item.type}`,
+      subjectCode: item.subjectCode,
+      url: item.url,
+      previewUrl: item.previewUrl,
+      downloadUrl: item.downloadUrl,
     });
   };
   const [selectedModule, setSelectedModule] = useState('ALL');
@@ -139,7 +158,7 @@ export default function NotesVaultView({
             of {totalNotesCount ?? notesVault.length} approved resources
           </div>
           <a
-            href={BATCH_DRIVE_UPLOAD_URL}
+            href={activeUploadUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleDriveUploadClick}
@@ -158,18 +177,22 @@ export default function NotesVaultView({
             <UploadCloud className="h-4 w-4" />
           </div>
           <p className="text-xs leading-relaxed text-[#734A00] dark:text-[#F5F4F0] sm:text-sm">
-            Have notes or PYQs to share? Upload your PDFs directly to our Batch Google Drive folder — admins will review and publish them here.
+            {isSubjectFolder
+              ? `Uploading for ${selectedSubject}? Drop your PDFs directly into our ${selectedSubject} Google Drive folder — they will sync automatically here.`
+              : 'Have notes or PYQs to share? Upload your PDFs directly to our Batch Google Drive folder — admins will review and publish them here.'}
           </p>
         </div>
 
         <a
-          href={BATCH_DRIVE_UPLOAD_URL}
+          href={activeUploadUrl}
           target="_blank"
           rel="noopener noreferrer"
           onClick={handleDriveUploadClick}
           className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
         >
-          <span>Upload to Google Drive</span>
+          <span>
+            {isSubjectFolder ? `Upload to ${selectedSubject} Drive` : 'Upload to Google Drive'}
+          </span>
           <ExternalLink className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
         </a>
       </div>
@@ -326,7 +349,7 @@ export default function NotesVaultView({
             No approved notes yet
           </h2>
           <p className="mt-1 max-w-md text-sm text-[#737373] dark:text-[#A19E95]">
-            Approved module notes, lecture slides, lab manuals, and PYQs from Supabase will appear here once uploaded and verified.
+            Approved module notes, lecture slides, lab manuals, and PYQs from Supabase and Google Drive will appear here once uploaded.
           </p>
         </div>
       ) : filteredNotes.length === 0 ? (
@@ -355,7 +378,16 @@ export default function NotesVaultView({
             return (
               <article
                 key={item.id}
-                className="bento-card bento-card-hover flex flex-col justify-between rounded-2xl p-5"
+                role="button"
+                tabIndex={0}
+                onClick={() => handleOpenInAppPreview(item)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleOpenInAppPreview(item);
+                  }
+                }}
+                className="bento-card bento-card-hover flex cursor-pointer flex-col justify-between rounded-2xl p-5 text-left focus:outline-none focus:ring-2 focus:ring-[#F5A623]"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -408,33 +440,17 @@ export default function NotesVaultView({
                     <span className="font-mono text-[11px] text-[#737373] dark:text-[#A19E95]">
                       {item.sizeLabel || 'Study Resource'}
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      {onPreviewResource && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onPreviewResource({
-                              title: item.title,
-                              subtitle: `${item.subjectCode} · ${item.module} · ${item.type}`,
-                              url: item.url,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#EFECE6] bg-[#FBFBF9] px-2.5 py-2 text-xs font-semibold text-[#131313] transition-colors hover:border-[#FFCD71] hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316]"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#F5A623]" />
-                          <span>Preview</span>
-                        </button>
-                      )}
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF7E8] px-3 py-2 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/60 transition-all hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
-                      >
-                        <span>Open</span>
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenInAppPreview(item);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF7E8] px-3 py-2 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/60 transition-all hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#F5A623]" />
+                      <span>View / Read</span>
+                    </button>
                   </div>
                 </div>
               </article>

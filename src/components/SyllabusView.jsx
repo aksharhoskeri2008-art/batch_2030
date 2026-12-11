@@ -8,7 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
-  ExternalLink,
+  Eye,
   FileText,
   GraduationCap,
   Info,
@@ -472,30 +472,23 @@ export default function SyllabusView({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {onPreviewResource && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onPreviewResource({
-                          title: note.title,
-                          subtitle: `${note.subjectCode} · ${note.module} · ${note.type}`,
-                          url: note.url,
-                        })
-                      }
-                      className="rounded-lg border border-[#EFECE6] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#131313] hover:border-[#FFCD71] hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#1C1B18] dark:text-[#F5F4F0] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316]"
-                    >
-                      Preview
-                    </button>
-                  )}
-                  <a
-                    href={note.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPreviewResource?.({
+                        title: note.title,
+                        subtitle: `${note.subjectCode} · ${note.module} · ${note.type}`,
+                        subjectCode: note.subjectCode,
+                        url: note.url,
+                        previewUrl: note.previewUrl,
+                        downloadUrl: note.downloadUrl,
+                      })
+                    }
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#FFF7E8] px-2.5 py-1.5 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/60 hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
                   >
-                    <span>Open</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                    <Eye className="h-3 w-3 text-[#F5A623]" />
+                    <span>View / Read</span>
+                  </button>
                 </div>
               </div>
             ))}

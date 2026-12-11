@@ -160,6 +160,64 @@ export function getHighlightedSlotId(slots, isToday) {
   return firstActive ? firstActive.id : null;
 }
 
+export function extractDriveFileId(rawUrl) {
+  if (!rawUrl || rawUrl === '#') return null;
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('drive.google.com')) {
+      if (u.pathname.includes('/drive/folders/')) {
+        return null;
+      }
+      const fileMatch = u.pathname.match(/\/file\/d\/([^/]+)/);
+      if (fileMatch?.[1]) return fileMatch[1];
+      const idParam = u.searchParams.get('id');
+      if (idParam) return idParam;
+    }
+    if (u.hostname.includes('docs.google.com')) {
+      const docMatch = u.pathname.match(/\/d\/([^/]+)/);
+      if (docMatch?.[1]) return docMatch[1];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function toDrivePreviewUrl(rawUrl) {
+  if (!rawUrl || rawUrl === '#') return null;
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('drive.google.com')) {
+      if (u.pathname.includes('/drive/folders/')) return null;
+      const id = extractDriveFileId(rawUrl);
+      return id ? `https://drive.google.com/file/d/${id}/preview` : null;
+    }
+    if (u.hostname.includes('docs.google.com')) {
+      return rawUrl.replace(/\/(edit|view).*$/, '/preview');
+    }
+    return rawUrl;
+  } catch {
+    return null;
+  }
+}
+
+export function toDriveDownloadUrl(rawUrl, explicitDownloadUrl) {
+  if (explicitDownloadUrl) return explicitDownloadUrl;
+  const id = extractDriveFileId(rawUrl);
+  if (id) {
+    return `https://drive.google.com/uc?export=download&id=${id}`;
+  }
+  return rawUrl && rawUrl !== '#' ? rawUrl : null;
+}
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export const MATERIAL_TYPE_STYLES = {
   Notes:
     'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800/50',
