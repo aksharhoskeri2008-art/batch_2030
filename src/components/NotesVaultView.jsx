@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  UploadCloud,
   User,
 } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ import {
   MATERIAL_TYPE_STYLES,
 } from '../utils/formatters';
 import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
+import { BATCH_DRIVE_UPLOAD_URL } from '../config/links';
 
 const DEFAULT_MODULES = ['Mod 1', 'Mod 2', 'Mod 3', 'Mod 4', 'Mod 5', 'Mod 6'];
 const DEFAULT_MATERIAL_TYPES = [
@@ -39,9 +41,17 @@ export default function NotesVaultView({
   searchQuery,
   debouncedSearchQuery,
   onSearchChange,
-  onOpenSubmitNote,
+  onToast,
   onPreviewResource,
 }) {
+  const handleDriveUploadClick = () => {
+    onToast?.({
+      type: 'success',
+      title: 'Opening Batch Google Drive folder',
+      message:
+        'Please name your file with the subject code (e.g., PH11CT01_Lasers.pdf).',
+    });
+  };
   const [selectedModule, setSelectedModule] = useState('ALL');
   const [selectedType, setSelectedType] = useState('ALL');
 
@@ -128,15 +138,40 @@ export default function NotesVaultView({
             </strong>{' '}
             of {totalNotesCount ?? notesVault.length} approved resources
           </div>
-          <button
-            type="button"
-            onClick={onOpenSubmitNote}
+          <a
+            href={BATCH_DRIVE_UPLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleDriveUploadClick}
             className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
           >
             <Plus className="h-4 w-4 text-[#FFCD71] dark:text-[#131313]" />
-            <span>Submit a Note</span>
-          </button>
+            <span>Submit Note</span>
+          </a>
         </div>
+      </div>
+
+      {/* Helpful Google Drive Upload Callout Banner */}
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EFECE6] bg-[#FFF7E8] p-4 transition-colors duration-200 dark:border-[#2C2A24] dark:bg-[#2B2316] sm:flex-row sm:items-center sm:px-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFCD71]/70 text-[#734A00] dark:bg-[#F5A623]/25 dark:text-[#FFCD71]">
+            <UploadCloud className="h-4 w-4" />
+          </div>
+          <p className="text-xs leading-relaxed text-[#734A00] dark:text-[#F5F4F0] sm:text-sm">
+            Have notes or PYQs to share? Upload your PDFs directly to our Batch Google Drive folder — admins will review and publish them here.
+          </p>
+        </div>
+
+        <a
+          href={BATCH_DRIVE_UPLOAD_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleDriveUploadClick}
+          className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
+        >
+          <span>Upload to Google Drive</span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
+        </a>
       </div>
 
       {/* Filters Panel */}

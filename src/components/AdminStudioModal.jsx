@@ -89,6 +89,7 @@ export default function AdminStudioModal({
   const [allAnnouncements, setAllAnnouncements] = useState([]);
   const [profilesList, setProfilesList] = useState([]);
   const [pendingNotes, setPendingNotes] = useState([]);
+  const [approvedNotes, setApprovedNotes] = useState([]);
   const [weekOverrides, setWeekOverrides] = useState([]);
   const [studioLoading, setStudioLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -134,6 +135,14 @@ export default function AdminStudioModal({
     due_date: '',
     tag: 'Pinned',
   });
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editNoteDraft, setEditNoteDraft] = useState({
+    subject_id: '',
+    module_no: '1',
+    material_type: 'Notes',
+    title: '',
+    resource_url: '',
+  });
 
   useEffect(() => {
     if (!logSubjectId && subjects.length > 0) {
@@ -154,41 +163,51 @@ export default function AdminStudioModal({
       const rangeEnd =
         nextWeekDays[nextWeekDays.length - 1]?.dateIso || getTodayIso();
 
-      const [annRes, profRes, pendingNotesRes, overridesRes] = await Promise.all([
-        supabase
-          .from('announcements')
-          .select('id, title, details, due_date, tag, is_active, created_at')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('profiles')
-          .select('id, email, full_name, role, created_at')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('notes')
-          .select(
-            'id, subject_id, module_no, title, material_type, resource_url, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)'
-          )
-          .eq('status', 'pending')
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('timetable_overrides')
-          .select(
-            'id, override_date, slot_time, action_type, subject_name, batch, note, updated_by, created_at'
-          )
-          .gte('override_date', rangeStart)
-          .lte('override_date', rangeEnd)
-          .order('override_date', { ascending: true })
-          .order('slot_time', { ascending: true }),
-      ]);
+      const [annRes, profRes, pendingNotesRes, approvedNotesRes, overridesRes] =
+        await Promise.all([
+          supabase
+            .from('announcements')
+            .select('id, title, details, due_date, tag, is_active, created_at')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('profiles')
+            .select('id, email, full_name, role, created_at')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('notes')
+            .select(
+              'id, subject_id, module_no, title, material_type, resource_url, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)'
+            )
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('notes')
+            .select(
+              'id, subject_id, module_no, title, material_type, resource_url, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)'
+            )
+            .eq('status', 'approved')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('timetable_overrides')
+            .select(
+              'id, override_date, slot_time, action_type, subject_name, batch, note, updated_by, created_at'
+            )
+            .gte('override_date', rangeStart)
+            .lte('override_date', rangeEnd)
+            .order('override_date', { ascending: true })
+            .order('slot_time', { ascending: true }),
+        ]);
 
       if (annRes.error) throw annRes.error;
       if (profRes.error) throw profRes.error;
       if (pendingNotesRes.error) throw pendingNotesRes.error;
+      if (approvedNotesRes.error) throw approvedNotesRes.error;
       if (overridesRes.error) throw overridesRes.error;
 
       setAllAnnouncements(annRes.data || []);
       setProfilesList(profRes.data || []);
       setPendingNotes(pendingNotesRes.data || []);
+      setApprovedNotes(approvedNotesRes.data || []);
       setWeekOverrides(overridesRes.data || []);
     } catch (err) {
       onToast({
@@ -684,6 +703,63 @@ export default function AdminStudioModal({
       });
     } finally {
       setPubSubmitting(false);
+    }
+  };
+
+  const handleSaveNoteEdit = async (e) => {
+    e.preventDefault();
+    if (!supabase || !editingNoteId) return;
+    setBusyId(editingNoteId);
+    try {
+      const { error } = await supabase
+        .from('notes')
+        .update({
+          subject_id: editNoteDraft.subject_id,
+          module_no: Number(editNoteDraft.module_no),
+          material_type: editNoteDraft.material_type,
+          title: editNoteDraft.title.trim(),
+          resource_url: editNoteDraft.resource_url.trim(),
+        })
+        .eq('id', editingNoteId);
+      if (error) throw error;
+      setEditingNoteId(null);
+      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
+      onToast({
+        type: 'success',
+        title: 'Note updated',
+        message: 'Changes are now live in Notes Vault.',
+      });
+    } catch (err) {
+      onToast({
+        type: 'error',
+        title: 'Could not update note',
+        message: err?.message,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeletePublishedNote = async (note) => {
+    if (!supabase) return;
+    setBusyId(note.id);
+    try {
+      const { error } = await supabase.from('notes').delete().eq('id', note.id);
+      if (error) throw error;
+      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
+      onToast({
+        type: 'success',
+        title: 'Note deleted',
+        message: `Removed "${note.title}".`,
+      });
+    } catch (err) {
+      onToast({
+        type: 'error',
+        title: 'Could not delete note',
+        message: err?.message,
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -1943,9 +2019,9 @@ export default function AdminStudioModal({
                         className="inline-flex items-center gap-2 rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-60 dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
                       >
                         {pubSubmitting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFCD71]" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFCD71] dark:text-[#131313]" />
                         ) : (
-                          <Plus className="h-3.5 w-3.5 text-[#FFCD71]" />
+                          <Plus className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
                         )}
                         <span>Publish Directly</span>
                       </button>
@@ -1953,6 +2029,207 @@ export default function AdminStudioModal({
                   </>
                 )}
               </form>
+
+              {/* Published / Approved Notes Management */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#737373] dark:text-[#A19E95]">
+                  Published Notes ({approvedNotes.length})
+                </h3>
+
+                {studioLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-[#737373] dark:text-[#A19E95]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#F5A623]" />
+                    <span>Loading published notes...</span>
+                  </div>
+                ) : approvedNotes.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#E8E5DF] p-6 text-center text-xs text-[#737373] dark:border-[#322F28] dark:text-[#A19E95]">
+                    No approved notes published yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#EFECE6] rounded-2xl border border-[#EFECE6] bg-white dark:divide-[#2C2A24] dark:border-[#2C2A24] dark:bg-[#1C1B18]">
+                    {approvedNotes.map((note) => {
+                      const sub = note.subjects;
+                      const typeStyle =
+                        MATERIAL_TYPE_STYLES[note.material_type] ||
+                        MATERIAL_TYPE_STYLES.Notes;
+
+                      return (
+                        <div key={note.id} className="p-4">
+                          {editingNoteId === note.id ? (
+                            <form onSubmit={handleSaveNoteEdit} className="space-y-2.5">
+                              <div className="grid gap-2.5 sm:grid-cols-4">
+                                <select
+                                  required
+                                  value={editNoteDraft.subject_id}
+                                  onChange={(e) =>
+                                    setEditNoteDraft((d) => ({
+                                      ...d,
+                                      subject_id: e.target.value,
+                                    }))
+                                  }
+                                  className={`${inputClass} sm:col-span-2`}
+                                >
+                                  {subjects.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.code} — {s.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  required
+                                  value={editNoteDraft.module_no}
+                                  onChange={(e) =>
+                                    setEditNoteDraft((d) => ({
+                                      ...d,
+                                      module_no: e.target.value,
+                                    }))
+                                  }
+                                  className={`${inputClass} font-mono`}
+                                >
+                                  {NOTE_MODULE_NUMBERS.map((num) => (
+                                    <option key={num} value={String(num)}>
+                                      Module {num}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  required
+                                  value={editNoteDraft.material_type}
+                                  onChange={(e) =>
+                                    setEditNoteDraft((d) => ({
+                                      ...d,
+                                      material_type: e.target.value,
+                                    }))
+                                  }
+                                  className={inputClass}
+                                >
+                                  {NOTE_MATERIAL_TYPES.map((t) => (
+                                    <option key={t} value={t}>
+                                      {t}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div className="grid gap-2.5 sm:grid-cols-2">
+                                <input
+                                  type="text"
+                                  required
+                                  value={editNoteDraft.title}
+                                  onChange={(e) =>
+                                    setEditNoteDraft((d) => ({
+                                      ...d,
+                                      title: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Title"
+                                  className={inputClass}
+                                />
+                                <input
+                                  type="url"
+                                  required
+                                  value={editNoteDraft.resource_url}
+                                  onChange={(e) =>
+                                    setEditNoteDraft((d) => ({
+                                      ...d,
+                                      resource_url: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Google Drive / Resource URL"
+                                  className={inputClass}
+                                />
+                              </div>
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingNoteId(null)}
+                                  className="rounded-lg border border-[#EFECE6] px-2.5 py-1.5 text-xs font-semibold text-[#737373] hover:bg-[#F6F6F3] dark:border-[#2C2A24] dark:text-[#A19E95] dark:hover:bg-[#25231F]"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={busyId === note.id}
+                                  className="rounded-lg bg-[#131313] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-50 dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded bg-[#FFF7E8] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]">
+                                    {sub?.code || 'SUB'}
+                                  </span>
+                                  <span className="rounded border border-[#EFECE6] bg-[#F6F6F3] px-1.5 py-0.5 font-mono text-[11px] text-[#737373] dark:border-[#2C2A24] dark:bg-[#25231F] dark:text-[#A19E95]">
+                                    Mod {note.module_no}
+                                  </span>
+                                  <span
+                                    className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${typeStyle}`}
+                                  >
+                                    {note.material_type}
+                                  </span>
+                                </div>
+                                <p className="text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
+                                  {note.title}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-3 text-xs text-[#737373] dark:text-[#A19E95]">
+                                  <span>By {note.uploader_name || 'Admin/CR'}</span>
+                                  {note.resource_url && (
+                                    <a
+                                      href={note.resource_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 font-semibold text-[#734A00] hover:underline dark:text-[#FFCD71]"
+                                    >
+                                      <span>Open Link</span>
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingNoteId(note.id);
+                                    setEditNoteDraft({
+                                      subject_id: note.subject_id || subjects[0]?.id || '',
+                                      module_no: String(note.module_no || 1),
+                                      material_type: note.material_type || 'Notes',
+                                      title: note.title || '',
+                                      resource_url: note.resource_url || '',
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#EFECE6] bg-[#FBFBF9] px-2.5 py-1.5 text-xs font-semibold text-[#131313] hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:bg-[#2B2316]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 text-[#F5A623]" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePublishedNote(note)}
+                                  disabled={busyId === note.id}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-[#B01212] hover:bg-rose-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-[#F87171] dark:hover:bg-red-950/60"
+                                >
+                                  {busyId === note.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

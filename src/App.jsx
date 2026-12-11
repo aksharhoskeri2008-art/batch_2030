@@ -21,7 +21,6 @@ import {
 } from './components/Skeletons';
 
 const AuthModal = lazy(() => import('./components/AuthModal'));
-const SubmitNoteModal = lazy(() => import('./components/SubmitNoteModal'));
 const AdminStudioModal = lazy(() => import('./components/AdminStudioModal'));
 const PreviewModal = lazy(() => import('./components/PreviewModal'));
 
@@ -55,8 +54,6 @@ export default function App() {
   const [syllabusSubject, setSyllabusSubject] = useState('MA11CT01');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminStudioOpen, setIsAdminStudioOpen] = useState(false);
-  const [isSubmitNoteOpen, setIsSubmitNoteOpen] = useState(false);
-  const [openSubmitAfterAuth, setOpenSubmitAfterAuth] = useState(false);
   const [timetableVersion, setTimetableVersion] = useState(0);
   const [syllabusVersion, setSyllabusVersion] = useState(0);
   const [previewResource, setPreviewResource] = useState(null);
@@ -134,7 +131,6 @@ export default function App() {
     try {
       await signOut();
       setIsAdminStudioOpen(false);
-      setIsSubmitNoteOpen(false);
       setPendingNotesCount(null);
       addToast({
         type: 'success',
@@ -148,33 +144,6 @@ export default function App() {
         message: err?.message,
       });
     }
-  };
-
-  const handleOpenSubmitNote = () => {
-    if (!user) {
-      setOpenSubmitAfterAuth(true);
-      setIsAuthModalOpen(true);
-      return;
-    }
-    setIsSubmitNoteOpen(true);
-  };
-
-  const handleSignInAndResume = async (credentials) => {
-    const res = await signIn(credentials);
-    if (openSubmitAfterAuth) {
-      setOpenSubmitAfterAuth(false);
-      setIsSubmitNoteOpen(true);
-    }
-    return res;
-  };
-
-  const handleSignUpAndResume = async (details) => {
-    const res = await signUp(details);
-    if (res?.session && openSubmitAfterAuth) {
-      setOpenSubmitAfterAuth(false);
-      setIsSubmitNoteOpen(true);
-    }
-    return res;
   };
 
   const handleNavigateToSubject = (targetTab, subjectCode) => {
@@ -222,10 +191,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           user={user}
           profile={profile}
-          onOpenAuth={() => {
-            setOpenSubmitAfterAuth(false);
-            setIsAuthModalOpen(true);
-          }}
+          onOpenAuth={() => setIsAuthModalOpen(true)}
           onSignOut={handleSignOut}
           onOpenAdminStudio={() => setIsAdminStudioOpen(true)}
         />
@@ -284,7 +250,7 @@ export default function App() {
                     searchQuery={debouncedSearchQuery}
                     onNavigateToSubject={handleNavigateToSubject}
                     onSwitchTab={handleTabChange}
-                    onOpenSubmitNote={handleOpenSubmitNote}
+                    onToast={addToast}
                   />
                 )}
 
@@ -330,7 +296,7 @@ export default function App() {
                     searchQuery={searchQuery}
                     debouncedSearchQuery={debouncedSearchQuery}
                     onSearchChange={setSearchQuery}
-                    onOpenSubmitNote={handleOpenSubmitNote}
+                    onToast={addToast}
                     onPreviewResource={setPreviewResource}
                   />
                 )}
@@ -378,29 +344,9 @@ export default function App() {
         <Suspense fallback={<ModalLoadingFallback />}>
           <AuthModal
             isOpen={isAuthModalOpen}
-            onClose={() => {
-              setOpenSubmitAfterAuth(false);
-              setIsAuthModalOpen(false);
-            }}
-            onSignIn={handleSignInAndResume}
-            onSignUp={handleSignUpAndResume}
-            onToast={addToast}
-          />
-        </Suspense>
-      )}
-
-      {user && isSubmitNoteOpen && (
-        <Suspense fallback={<ModalLoadingFallback />}>
-          <SubmitNoteModal
-            isOpen={isSubmitNoteOpen}
-            onClose={() => setIsSubmitNoteOpen(false)}
-            subjects={subjects}
-            user={user}
-            profile={profile}
-            onSubmitted={() => {
-              refreshTable('notes');
-              refreshPendingCount();
-            }}
+            onClose={() => setIsAuthModalOpen(false)}
+            onSignIn={signIn}
+            onSignUp={signUp}
             onToast={addToast}
           />
         </Suspense>
