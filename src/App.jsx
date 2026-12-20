@@ -23,6 +23,7 @@ import {
 const AuthModal = lazy(() => import('./components/AuthModal'));
 const AdminStudioModal = lazy(() => import('./components/AdminStudioModal'));
 const PreviewModal = lazy(() => import('./components/PreviewModal'));
+const SubmitNoteModal = lazy(() => import('./components/SubmitNoteModal'));
 
 function readStoredBatch() {
   try {
@@ -54,6 +55,9 @@ export default function App() {
   const [syllabusSubject, setSyllabusSubject] = useState('MA11CT01');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminStudioOpen, setIsAdminStudioOpen] = useState(false);
+  const [isSubmitNoteOpen, setIsSubmitNoteOpen] = useState(false);
+  const [submitNoteSubject, setSubmitNoteSubject] = useState('ALL');
+  const [reopenSubmitAfterAuth, setReopenSubmitAfterAuth] = useState(false);
   const [timetableVersion, setTimetableVersion] = useState(0);
   const [syllabusVersion, setSyllabusVersion] = useState(0);
   const [previewResource, setPreviewResource] = useState(null);
@@ -111,6 +115,24 @@ export default function App() {
   useEffect(() => {
     refreshPendingCount();
   }, [refreshPendingCount]);
+
+  useEffect(() => {
+    if (user && reopenSubmitAfterAuth) {
+      setIsAuthModalOpen(false);
+      setIsSubmitNoteOpen(true);
+      setReopenSubmitAfterAuth(false);
+    }
+  }, [user, reopenSubmitAfterAuth]);
+
+  const handleOpenSubmitNote = useCallback((subjectCode = 'ALL') => {
+    setSubmitNoteSubject(subjectCode || 'ALL');
+    setIsSubmitNoteOpen(true);
+  }, []);
+
+  const handleNoteSubmitted = useCallback(async () => {
+    await refreshTable('notes');
+    refreshPendingCount();
+  }, [refreshTable, refreshPendingCount]);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -252,6 +274,7 @@ export default function App() {
                     onSwitchTab={handleTabChange}
                     onToast={addToast}
                     onPreviewResource={setPreviewResource}
+                    onOpenSubmitNote={handleOpenSubmitNote}
                   />
                 )}
 
@@ -299,6 +322,7 @@ export default function App() {
                     onSearchChange={setSearchQuery}
                     onToast={addToast}
                     onPreviewResource={setPreviewResource}
+                    onOpenSubmitNote={handleOpenSubmitNote}
                   />
                 )}
 
@@ -345,9 +369,32 @@ export default function App() {
         <Suspense fallback={<ModalLoadingFallback />}>
           <AuthModal
             isOpen={isAuthModalOpen}
-            onClose={() => setIsAuthModalOpen(false)}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              setReopenSubmitAfterAuth(false);
+            }}
             onSignIn={signIn}
             onSignUp={signUp}
+            onToast={addToast}
+          />
+        </Suspense>
+      )}
+
+      {isSubmitNoteOpen && (
+        <Suspense fallback={<ModalLoadingFallback />}>
+          <SubmitNoteModal
+            isOpen={isSubmitNoteOpen}
+            onClose={() => setIsSubmitNoteOpen(false)}
+            subjects={subjects}
+            initialSubjectCode={submitNoteSubject}
+            user={user}
+            profile={profile}
+            onSubmitted={handleNoteSubmitted}
+            onOpenAuth={() => {
+              setIsSubmitNoteOpen(false);
+              setReopenSubmitAfterAuth(true);
+              setIsAuthModalOpen(true);
+            }}
             onToast={addToast}
           />
         </Suspense>
@@ -362,6 +409,7 @@ export default function App() {
             subjects={subjects}
             classLogs={classLogs}
             onDataChanged={handleStudioDataChanged}
+            onPreviewResource={setPreviewResource}
             onToast={addToast}
           />
         </Suspense>

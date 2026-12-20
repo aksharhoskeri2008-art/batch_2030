@@ -210,6 +210,91 @@ export function toDriveDownloadUrl(rawUrl, explicitDownloadUrl) {
   return rawUrl && rawUrl !== '#' ? rawUrl : null;
 }
 
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg'];
+const OFFICE_EXTENSIONS = ['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx'];
+
+export function isSupabaseStorageUrl(rawUrl) {
+  if (!rawUrl || rawUrl === '#') return false;
+  try {
+    const u = new URL(rawUrl);
+    return u.pathname.includes('/storage/v1/object/public/');
+  } catch {
+    return false;
+  }
+}
+
+export function getUrlExtension(rawUrl) {
+  if (!rawUrl || rawUrl === '#') return '';
+  try {
+    const u = new URL(rawUrl);
+    const path = u.pathname.toLowerCase();
+    const dotIdx = path.lastIndexOf('.');
+    return dotIdx !== -1 ? path.slice(dotIdx) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function getPreviewKind(rawUrl) {
+  if (!rawUrl || rawUrl === '#') return 'none';
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('drive.google.com')) {
+      if (u.pathname.includes('/drive/folders/')) return 'none';
+      return extractDriveFileId(rawUrl) ? 'drive' : 'none';
+    }
+    if (u.hostname.includes('docs.google.com')) {
+      return 'drive';
+    }
+
+    const ext = getUrlExtension(rawUrl);
+    if (IMAGE_EXTENSIONS.includes(ext)) return 'image';
+    if (ext === '.pdf') return 'pdf';
+    if (OFFICE_EXTENSIONS.includes(ext)) return 'office';
+    return 'embed';
+  } catch {
+    return 'none';
+  }
+}
+
+export function resolvePreviewUrl(rawUrl, explicitPreviewUrl) {
+  const candidate = explicitPreviewUrl || rawUrl;
+  const kind = getPreviewKind(candidate);
+  if (kind === 'none') {
+    if (explicitPreviewUrl && explicitPreviewUrl !== rawUrl) {
+      return { kind: 'none', url: null };
+    }
+    return { kind: 'none', url: null };
+  }
+  if (kind === 'drive') {
+    const driveUrl = toDrivePreviewUrl(candidate);
+    return { kind: driveUrl ? 'drive' : 'none', url: driveUrl };
+  }
+  if (kind === 'office') {
+    return {
+      kind: 'office',
+      url: `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(candidate)}`,
+    };
+  }
+  return { kind, url: candidate };
+}
+
+export function toResourceDownloadUrl(rawUrl, explicitDownloadUrl) {
+  if (explicitDownloadUrl) return explicitDownloadUrl;
+  if (isSupabaseStorageUrl(rawUrl)) {
+    try {
+      const u = new URL(rawUrl);
+      if (!u.searchParams.has('download')) {
+        u.searchParams.set('download', '');
+      }
+      return u.toString();
+    } catch {
+      return rawUrl;
+    }
+  }
+  return toDriveDownloadUrl(rawUrl);
+}
+
 export function formatFileSize(bytes) {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n <= 0) return null;
