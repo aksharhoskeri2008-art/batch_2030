@@ -449,33 +449,36 @@ export default function ClassTrackerView({
                                   key={`${entry.id}-${res.label}`}
                                   className="inline-flex items-center overflow-hidden rounded-xl border border-[#EFECE6] bg-[#FBFBF9] dark:border-[#2C2A24] dark:bg-[#161512]"
                                 >
-                                  {onPreviewResource && (
+                                  {onPreviewResource ? (
                                     <button
                                       type="button"
                                       onClick={() =>
                                         onPreviewResource({
                                           title: `${entry.subjectCode} — ${entry.topic}`,
                                           subtitle: `${formatDateShort(entry.date)} · ${res.label}`,
+                                          subjectCode: entry.subjectCode,
                                           url: res.url,
                                         })
                                       }
-                                      title="Quick Preview"
-                                      className="inline-flex items-center gap-1 border-r border-[#EFECE6] px-2.5 py-1.5 text-xs font-semibold text-[#131313] transition-colors hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:text-[#F5F4F0] dark:hover:bg-[#2B2316]"
+                                      title="View in ClassHub"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#734A00] transition-colors hover:bg-[#FFF7E8] dark:text-[#FFCD71] dark:hover:bg-[#2B2316]"
                                     >
-                                      <Eye className="h-3.5 w-3.5 text-[#F5A623]" />
-                                      <span>Preview</span>
+                                      <ResIcon className="h-3.5 w-3.5 text-[#F5A623]" />
+                                      <span>{res.label}</span>
+                                      <Eye className="h-3 w-3 opacity-80" />
                                     </button>
+                                  ) : (
+                                    <a
+                                      href={res.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#734A00] transition-colors hover:bg-[#FFF7E8] dark:text-[#FFCD71] dark:hover:bg-[#2B2316]"
+                                    >
+                                      <ResIcon className="h-3.5 w-3.5 text-[#F5A623]" />
+                                      <span>{res.label}</span>
+                                      <ExternalLink className="h-3 w-3 opacity-75" />
+                                    </a>
                                   )}
-                                  <a
-                                    href={res.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#734A00] transition-colors hover:bg-[#FFF7E8] dark:text-[#FFCD71] dark:hover:bg-[#2B2316]"
-                                  >
-                                    <ResIcon className="h-3.5 w-3.5 text-[#F5A623]" />
-                                    <span>{res.label}</span>
-                                    <ExternalLink className="h-3 w-3 opacity-75" />
-                                  </a>
                                 </div>
                               );
                             })}

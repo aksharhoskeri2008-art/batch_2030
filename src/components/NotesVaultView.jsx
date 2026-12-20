@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
   ChevronDown,
-  ExternalLink,
   Eye,
   FolderKanban,
   Loader2,
@@ -18,10 +17,6 @@ import {
   MATERIAL_TYPE_STYLES,
 } from '../utils/formatters';
 import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
-import {
-  getUploadFolderUrl,
-  SUBJECT_DRIVE_FOLDERS,
-} from '../config/links';
 
 const DEFAULT_MODULES = ['Mod 1', 'Mod 2', 'Mod 3', 'Mod 4', 'Mod 5', 'Mod 6'];
 const DEFAULT_MATERIAL_TYPES = [
@@ -44,21 +39,13 @@ export default function NotesVaultView({
   searchQuery,
   debouncedSearchQuery,
   onSearchChange,
-  onToast,
   onPreviewResource,
+  onOpenSubmitNote,
 }) {
-  const activeUploadUrl = getUploadFolderUrl(selectedSubject);
-  const isSubjectFolder =
-    selectedSubject !== 'ALL' && Boolean(SUBJECT_DRIVE_FOLDERS[selectedSubject]);
+  const hasSelectedSubject = selectedSubject && selectedSubject !== 'ALL';
 
-  const handleDriveUploadClick = () => {
-    onToast?.({
-      type: 'success',
-      title: isSubjectFolder
-        ? `Opening ${selectedSubject} Google Drive folder`
-        : 'Opening Batch 2030 Google Drive folder',
-      message: 'Please include the subject code in your file name.',
-    });
+  const handleOpenUploadModal = () => {
+    onOpenSubmitNote?.(selectedSubject || 'ALL');
   };
 
   const handleOpenInAppPreview = (item) => {
@@ -157,44 +144,40 @@ export default function NotesVaultView({
             </strong>{' '}
             of {totalNotesCount ?? notesVault.length} approved resources
           </div>
-          <a
-            href={activeUploadUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={handleDriveUploadClick}
+          <button
+            type="button"
+            onClick={handleOpenUploadModal}
             className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
           >
             <Plus className="h-4 w-4 text-[#FFCD71] dark:text-[#131313]" />
             <span>Submit Note</span>
-          </a>
+          </button>
         </div>
       </div>
 
-      {/* Helpful Google Drive Upload Callout Banner */}
+      {/* In-App Note Upload Callout Banner */}
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EFECE6] bg-[#FFF7E8] p-4 transition-colors duration-200 dark:border-[#2C2A24] dark:bg-[#2B2316] sm:flex-row sm:items-center sm:px-5">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFCD71]/70 text-[#734A00] dark:bg-[#F5A623]/25 dark:text-[#FFCD71]">
             <UploadCloud className="h-4 w-4" />
           </div>
           <p className="text-xs leading-relaxed text-[#734A00] dark:text-[#F5F4F0] sm:text-sm">
-            {isSubjectFolder
-              ? `Uploading for ${selectedSubject}? Drop your PDFs directly into our ${selectedSubject} Google Drive folder — they will sync automatically here.`
-              : 'Have notes or PYQs to share? Upload your PDFs directly to our Batch Google Drive folder — admins will review and publish them here.'}
+            {hasSelectedSubject
+              ? `Sharing notes for ${selectedSubject}? Upload PDFs, slides, images, or PYQs directly on this website — no Google Drive needed.`
+              : 'Have notes or PYQs to share? Upload PDFs, slides, images, or documents directly on this website — they open right inside ClassHub.'}
           </p>
         </div>
 
-        <a
-          href={activeUploadUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={handleDriveUploadClick}
+        <button
+          type="button"
+          onClick={handleOpenUploadModal}
           className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
         >
+          <UploadCloud className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
           <span>
-            {isSubjectFolder ? `Upload to ${selectedSubject} Drive` : 'Upload to Google Drive'}
+            {hasSelectedSubject ? `Upload ${selectedSubject} Note` : 'Upload Note'}
           </span>
-          <ExternalLink className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
-        </a>
+        </button>
       </div>
 
       {/* Filters Panel */}
@@ -349,7 +332,7 @@ export default function NotesVaultView({
             No approved notes yet
           </h2>
           <p className="mt-1 max-w-md text-sm text-[#737373] dark:text-[#A19E95]">
-            Approved module notes, lecture slides, lab manuals, and PYQs from Supabase and Google Drive will appear here once uploaded.
+            Approved module notes, lecture slides, lab manuals, and PYQs will appear here once uploaded and approved.
           </p>
         </div>
       ) : filteredNotes.length === 0 ? (

@@ -5,9 +5,13 @@ import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
 import {
   extractDriveFileId,
   formatFileSize,
+  getUrlExtension,
+  isSupabaseStorageUrl,
+  resolvePreviewUrl,
   toDateOnly,
   toDriveDownloadUrl,
   toDrivePreviewUrl,
+  toResourceDownloadUrl,
 } from '../utils/formatters';
 
 const CACHE_KEY = 'classhub_cache_v1';
@@ -116,11 +120,14 @@ function normalizeNote(row) {
       : rawMod || 'General';
   const url = row.resource_url || '#';
   const driveId = extractDriveFileId(url);
+  const isHostedUpload = isSupabaseStorageUrl(url);
+  const extLabel = getUrlExtension(url).replace('.', '').toUpperCase();
+  const resolvedPreview = resolvePreviewUrl(url);
 
   return {
     id: row.id,
     driveId,
-    source: 'supabase',
+    source: isHostedUpload ? 'storage' : 'supabase',
     title: row.title || 'Untitled Resource',
     subjectId: row.subject_id || null,
     subjectCode: joinedSubject?.code || 'GEN',
@@ -133,11 +140,11 @@ function normalizeNote(row) {
     uploader: row.uploader_name || 'Contributor',
     uploadedAt: toDateOnly(row.created_at),
     verified: row.status === 'approved',
-    sizeLabel: null,
+    sizeLabel: isHostedUpload ? (extLabel || 'Uploaded File') : (extLabel || null),
     description: '',
     url,
-    previewUrl: toDrivePreviewUrl(url),
-    downloadUrl: toDriveDownloadUrl(url),
+    previewUrl: resolvedPreview.url,
+    downloadUrl: toResourceDownloadUrl(url),
   };
 }
 
