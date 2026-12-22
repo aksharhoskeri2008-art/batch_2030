@@ -17,7 +17,6 @@ import {
   toLocalIso,
 } from '../data/defaultTimetable';
 import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
-import { BATCH_DRIVE_UPLOAD_URL } from '../config/links';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
 import {
   ANNOUNCEMENT_TAG_STYLES,
@@ -274,8 +273,8 @@ export default function OverviewView({
   searchQuery,
   onNavigateToSubject,
   onSwitchTab,
-  onToast,
   onPreviewResource,
+  onOpenSubmitNote,
 }) {
   const [scheduleMode, setScheduleMode] = useState('today');
   const [weekOverrides, setWeekOverrides] = useState([]);
@@ -946,24 +945,16 @@ export default function OverviewView({
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
-              <a
-                href={BATCH_DRIVE_UPLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  onToast?.({
-                    type: 'success',
-                    title: 'Opening Batch 2030 Google Drive folder',
-                    message: 'Please include the subject code in your file name.',
-                  })
-                }
+              <button
+                type="button"
+                onClick={() => onOpenSubmitNote?.('ALL')}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#FFF7E8] px-3 py-2 text-sm font-medium text-[#734A00] ring-1 ring-[#FFCD71]/60 transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
               >
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#FFCD71] text-[#734A00] dark:bg-[#F5A623] dark:text-[#131313]">
                   <Plus className="h-3.5 w-3.5" />
                 </span>
                 <span>Submit Note</span>
-              </a>
+              </button>
 
               {visibleNotes.length > 0
                 ? visibleNotes.map((note) => (

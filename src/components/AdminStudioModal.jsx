@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CalendarPlus,
   CalendarRange,
   CheckCircle2,
-  ExternalLink,
+  Eye,
   FileCheck2,
   Link2,
   Loader2,
@@ -15,11 +15,23 @@ import {
   RotateCcw,
   Shield,
   Trash2,
+  UploadCloud,
   UserCog,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
-import { formatDateShort, MATERIAL_TYPE_STYLES } from '../utils/formatters';
+import {
+  formatDateShort,
+  formatFileSize,
+  MATERIAL_TYPE_STYLES,
+} from '../utils/formatters';
+import {
+  deleteNoteFile,
+  deriveTitleFromFilename,
+  NOTE_FILE_ACCEPT_ATTR,
+  uploadNoteFile,
+  validateNoteFile,
+} from '../utils/noteStorage';
 import {
   BATCH_OPTIONS,
   DEFAULT_TIMETABLE,
@@ -58,6 +70,7 @@ export default function AdminStudioModal({
   subjects,
   classLogs,
   onDataChanged,
+  onPreviewResource,
   onToast,
 }) {
   const [activeTab, setActiveTab] = useState('subjects');
@@ -95,6 +108,9 @@ export default function AdminStudioModal({
   const [busyId, setBusyId] = useState(null);
 
   // Direct Publish Note form state
+  const [pubMode, setPubMode] = useState('file'); // 'file' | 'link'
+  const [pubFile, setPubFile] = useState(null);
+  const pubFileInputRef = useRef(null);
   const [pubSubjectId, setPubSubjectId] = useState('');
   const [pubModuleNo, setPubModuleNo] = useState('1');
   const [pubTitle, setPubTitle] = useState('');
@@ -651,6 +667,7 @@ export default function AdminStudioModal({
     try {
       const { error } = await supabase.from('notes').delete().eq('id', note.id);
       if (error) throw error;
+      await deleteNoteFile(supabase, note.resource_url);
       await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
       onToast({
         type: 'success',
@@ -668,17 +685,65 @@ export default function AdminStudioModal({
     }
   };
 
+  const handleSelectPubFile = (file) => {
+    if (!file) return;
+    const validationErr = validateNoteFile(file);
+    if (validationErr) {
+      onToast({
+        type: 'error',
+        title: 'Invalid file',
+        message: validationErr,
+      });
+      return;
+    }
+    setPubFile(file);
+    if (!pubTitle.trim()) {
+      setPubTitle(deriveTitleFromFilename(file.name));
+    }
+  };
+
   const handleDirectPublishNote = async (e) => {
     e.preventDefault();
     if (!supabase || !pubSubjectId) return;
+
+    if (pubMode === 'file' && !pubFile) {
+      onToast({
+        type: 'error',
+        title: 'File required',
+        message: 'Choose a file to upload or switch to Paste Link.',
+      });
+      return;
+    }
+
+    if (pubMode === 'link' && !pubResourceUrl.trim()) {
+      onToast({
+        type: 'error',
+        title: 'URL required',
+        message: 'Paste a resource URL or switch to Upload File.',
+      });
+      return;
+    }
+
     setPubSubmitting(true);
     try {
+      let finalUrl = pubResourceUrl.trim();
+      if (pubMode === 'file') {
+        const subObj = subjects.find((s) => s.id === pubSubjectId);
+        const uploaded = await uploadNoteFile({
+          supabase,
+          file: pubFile,
+          subjectCode: subObj?.code || 'GEN',
+          moduleNo: pubModuleNo,
+        });
+        finalUrl = uploaded.publicUrl;
+      }
+
       const { error } = await supabase.from('notes').insert({
         subject_id: pubSubjectId,
         module_no: Number(pubModuleNo),
         title: pubTitle.trim(),
         material_type: pubMaterialType,
-        resource_url: pubResourceUrl.trim(),
+        resource_url: finalUrl,
         uploaded_by: profile.id,
         uploader_name: profile.full_name || profile.email || 'Admin/CR',
         status: 'approved',
@@ -687,6 +752,8 @@ export default function AdminStudioModal({
 
       setPubTitle('');
       setPubResourceUrl('');
+      setPubFile(null);
+      if (pubFileInputRef.current) pubFileInputRef.current.value = '';
       setPubModuleNo('1');
       setPubMaterialType('Notes');
       await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
@@ -746,6 +813,7 @@ export default function AdminStudioModal({
     try {
       const { error } = await supabase.from('notes').delete().eq('id', note.id);
       if (error) throw error;
+      await deleteNoteFile(supabase, note.resource_url);
       await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
       onToast({
         type: 'success',
@@ -1297,13 +1365,13 @@ export default function AdminStudioModal({
 
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Resource / Drive URL (Optional)
+                          Resource URL (Optional)
                         </label>
                         <input
                           type="url"
                           value={logResourceUrl}
                           onChange={(e) => setLogResourceUrl(e.target.value)}
-                          placeholder="https://drive.google.com/..."
+                          placeholder="https://..."
                           className={inputClass}
                         />
                       </div>
@@ -1859,15 +1927,21 @@ export default function AdminStudioModal({
                             <div className="flex flex-wrap items-center gap-3 text-xs text-[#737373] dark:text-[#A19E95]">
                               <span>Uploaded by {note.uploader_name || 'Student'}</span>
                               {note.resource_url && (
-                                <a
-                                  href={note.resource_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onPreviewResource?.({
+                                      title: note.title,
+                                      subtitle: `${sub?.code || 'SUB'} · Mod ${note.module_no} · ${note.material_type}`,
+                                      subjectCode: sub?.code || null,
+                                      url: note.resource_url,
+                                    })
+                                  }
                                   className="inline-flex items-center gap-1 font-semibold text-[#734A00] hover:underline dark:text-[#FFCD71]"
                                 >
-                                  <span>Inspect Resource</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
+                                  <Eye className="h-3.5 w-3.5" />
+                                  <span>Preview Resource</span>
+                                </button>
                               )}
                             </div>
                           </div>
@@ -1995,20 +2069,78 @@ export default function AdminStudioModal({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Google Drive / Resource URL *
-                        </label>
-                        <div className="relative">
-                          <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737373] dark:text-[#8A877F]" />
-                          <input
-                            type="url"
-                            required
-                            value={pubResourceUrl}
-                            onChange={(e) => setPubResourceUrl(e.target.value)}
-                            placeholder="https://drive.google.com/..."
-                            className={`${inputClass} pl-9`}
-                          />
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                            {pubMode === 'file' ? 'Upload File *' : 'Resource URL *'}
+                          </label>
+                          <div className="inline-flex rounded-lg border border-[#EFECE6] bg-white p-0.5 text-[10px] font-semibold dark:border-[#2C2A24] dark:bg-[#1C1B18]">
+                            <button
+                              type="button"
+                              onClick={() => setPubMode('file')}
+                              className={`rounded-md px-2 py-0.5 ${
+                                pubMode === 'file'
+                                  ? 'bg-[#FFF7E8] text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]'
+                                  : 'text-[#737373] dark:text-[#A19E95]'
+                              }`}
+                            >
+                              File
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPubMode('link')}
+                              className={`rounded-md px-2 py-0.5 ${
+                                pubMode === 'link'
+                                  ? 'bg-[#FFF7E8] text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]'
+                                  : 'text-[#737373] dark:text-[#A19E95]'
+                              }`}
+                            >
+                              Link
+                            </button>
+                          </div>
                         </div>
+
+                        {pubMode === 'file' ? (
+                          <div>
+                            <input
+                              ref={pubFileInputRef}
+                              type="file"
+                              accept={NOTE_FILE_ACCEPT_ATTR}
+                              onChange={(e) => handleSelectPubFile(e.target.files?.[0])}
+                              className="hidden"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => pubFileInputRef.current?.click()}
+                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-[#E8E5DF] bg-white px-3 py-2 text-left text-xs text-[#131313] transition-colors hover:border-[#FFCD71] hover:bg-[#FFF7E8] dark:border-[#322F28] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316]"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <UploadCloud className="h-4 w-4 shrink-0 text-[#F5A623]" />
+                                <span className="truncate font-medium">
+                                  {pubFile
+                                    ? pubFile.name
+                                    : 'Choose PDF, PPT, DOC, image (max 50 MB)'}
+                                </span>
+                              </span>
+                              {pubFile && (
+                                <span className="shrink-0 font-mono text-[10px] text-[#734A00] dark:text-[#FFCD71]">
+                                  {formatFileSize(pubFile.size)}
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="relative">
+                            <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737373] dark:text-[#8A877F]" />
+                            <input
+                              type="url"
+                              required={pubMode === 'link'}
+                              value={pubResourceUrl}
+                              onChange={(e) => setPubResourceUrl(e.target.value)}
+                              placeholder="https://example.com/notes.pdf"
+                              className={`${inputClass} pl-9`}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -2134,7 +2266,7 @@ export default function AdminStudioModal({
                                       resource_url: e.target.value,
                                     }))
                                   }
-                                  placeholder="Google Drive / Resource URL"
+                                  placeholder="Resource URL"
                                   className={inputClass}
                                 />
                               </div>
@@ -2177,15 +2309,21 @@ export default function AdminStudioModal({
                                 <div className="flex flex-wrap items-center gap-3 text-xs text-[#737373] dark:text-[#A19E95]">
                                   <span>By {note.uploader_name || 'Admin/CR'}</span>
                                   {note.resource_url && (
-                                    <a
-                                      href={note.resource_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onPreviewResource?.({
+                                          title: note.title,
+                                          subtitle: `${sub?.code || 'SUB'} · Mod ${note.module_no} · ${note.material_type}`,
+                                          subjectCode: sub?.code || null,
+                                          url: note.resource_url,
+                                        })
+                                      }
                                       className="inline-flex items-center gap-1 font-semibold text-[#734A00] hover:underline dark:text-[#FFCD71]"
                                     >
-                                      <span>Open Link</span>
-                                      <ExternalLink className="h-3 w-3" />
-                                    </a>
+                                      <Eye className="h-3.5 w-3.5" />
+                                      <span>View Note</span>
+                                    </button>
                                   )}
                                 </div>
                               </div>

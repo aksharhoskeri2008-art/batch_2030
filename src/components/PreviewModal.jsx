@@ -3,34 +3,42 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Maximize2,
   Minimize2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-import { toDriveDownloadUrl, toDrivePreviewUrl } from '../utils/formatters';
+import {
+  resolvePreviewUrl,
+  toResourceDownloadUrl,
+} from '../utils/formatters';
 
 export default function PreviewModal({ resource, onClose }) {
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isImageZoomed, setIsImageZoomed] = useState(false);
 
-  const previewUrl = useMemo(() => {
-    if (!resource) return null;
-    return (
-      toDrivePreviewUrl(resource.previewUrl) ||
-      toDrivePreviewUrl(resource.url) ||
-      resource.previewUrl ||
-      null
-    );
+  const previewMeta = useMemo(() => {
+    if (!resource) return { kind: 'none', url: null };
+    return resolvePreviewUrl(resource.url, resource.previewUrl);
   }, [resource]);
+
+  const previewUrl = previewMeta.url;
+  const previewKind = previewMeta.kind;
 
   const downloadUrl = useMemo(() => {
     if (!resource) return null;
-    return toDriveDownloadUrl(resource.url, resource.downloadUrl);
+    return toResourceDownloadUrl(resource.url, resource.downloadUrl);
   }, [resource]);
 
   useEffect(() => {
     setIsLoading(Boolean(previewUrl));
+    setLoadError(false);
+    setIsImageZoomed(false);
   }, [previewUrl]);
 
   useEffect(() => {
@@ -49,6 +57,8 @@ export default function PreviewModal({ resource, onClose }) {
   const subjectCode =
     resource.subjectCode ||
     (resource.subtitle ? String(resource.subtitle).split('·')[0].trim() : null);
+
+  const HeaderIcon = previewKind === 'image' ? ImageIcon : FileText;
 
   return (
     <div
@@ -72,7 +82,7 @@ export default function PreviewModal({ resource, onClose }) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFECE6] bg-white px-4 py-3 dark:border-[#2C2A24] dark:bg-[#1C1B18] sm:px-5">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFF7E8] text-[#734A00] ring-1 ring-[#FFCD71] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22]">
-              <FileText className="h-4 w-4 text-[#F5A623]" />
+              <HeaderIcon className="h-4 w-4 text-[#F5A623]" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -97,11 +107,24 @@ export default function PreviewModal({ resource, onClose }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {previewKind === 'image' && previewUrl && (
+              <button
+                type="button"
+                onClick={() => setIsImageZoomed((z) => !z)}
+                aria-label={isImageZoomed ? 'Zoom out' : 'Zoom in'}
+                title={isImageZoomed ? 'Fit to screen' : 'Zoom in'}
+                className="rounded-xl border border-[#EFECE6] bg-[#FBFBF9] p-1.5 text-[#737373] transition-colors hover:border-[#FFCD71] hover:bg-[#FFF7E8] hover:text-[#131313] dark:border-[#2C2A24] dark:bg-[#161512] dark:text-[#A19E95] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316] dark:hover:text-[#F5F4F0]"
+              >
+                {isImageZoomed ? (
+                  <ZoomOut className="h-4 w-4" />
+                ) : (
+                  <ZoomIn className="h-4 w-4" />
+                )}
+              </button>
+            )}
             {downloadUrl && (
               <a
                 href={downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 download
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF7E8] px-3 py-1.5 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/70 transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
               >
@@ -135,8 +158,8 @@ export default function PreviewModal({ resource, onClose }) {
         </div>
 
         {/* Embedded Viewer Body */}
-        <div className="relative flex-1 bg-[#F6F6F3] dark:bg-[#121210]">
-          {previewUrl ? (
+        <div className="relative flex-1 overflow-hidden bg-[#F6F6F3] dark:bg-[#121210]">
+          {previewUrl && !loadError ? (
             <>
               {isLoading && (
                 <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-[#F6F6F3]/90 dark:bg-[#121210]/90">
@@ -146,16 +169,47 @@ export default function PreviewModal({ resource, onClose }) {
                   </p>
                 </div>
               )}
-              <iframe
-                key={previewUrl}
-                src={previewUrl}
-                title={resource.title || 'Document Preview'}
-                className={`h-full w-full border-0 bg-white dark:bg-[#1C1B18] ${
-                  isFullscreen ? '' : 'rounded-b-2xl'
-                }`}
-                allow="autoplay; fullscreen"
-                onLoad={() => setIsLoading(false)}
-              />
+              {previewKind === 'image' ? (
+                <div
+                  className={`flex h-full w-full overflow-auto p-4 ${
+                    isImageZoomed
+                      ? 'items-start justify-start'
+                      : 'items-center justify-center'
+                  }`}
+                >
+                  <img
+                    key={previewUrl}
+                    src={previewUrl}
+                    alt={resource.title || 'Note image preview'}
+                    onLoad={() => setIsLoading(false)}
+                    onError={() => {
+                      setIsLoading(false);
+                      setLoadError(true);
+                    }}
+                    onClick={() => setIsImageZoomed((z) => !z)}
+                    className={`cursor-zoom-in rounded-lg bg-white shadow-sm transition-all dark:bg-[#1C1B18] ${
+                      isImageZoomed
+                        ? 'max-w-none cursor-zoom-out'
+                        : 'max-h-full max-w-full object-contain'
+                    }`}
+                  />
+                </div>
+              ) : (
+                <iframe
+                  key={previewUrl}
+                  src={previewUrl}
+                  title={resource.title || 'Document Preview'}
+                  className={`h-full w-full border-0 bg-white dark:bg-[#1C1B18] ${
+                    isFullscreen ? '' : 'rounded-b-2xl'
+                  }`}
+                  allow="autoplay; fullscreen"
+                  onLoad={() => setIsLoading(false)}
+                  onError={() => {
+                    setIsLoading(false);
+                    setLoadError(true);
+                  }}
+                />
+              )}
             </>
           ) : (
             <div className="flex h-full flex-col items-center justify-center p-6 text-center">
@@ -163,22 +217,36 @@ export default function PreviewModal({ resource, onClose }) {
                 <FileText className="h-6 w-6 text-[#F5A623]" />
               </div>
               <p className="mt-3 text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
-                Preview unavailable for this resource link
+                {loadError
+                  ? 'Could not render this preview inline'
+                  : 'Preview unavailable for this resource link'}
               </p>
               <p className="mt-1 max-w-sm text-xs text-[#737373] dark:text-[#A19E95]">
-                Use Download or open the file link directly to view it.
+                Use Download to save the file directly to your device, or open it if it is an external folder.
               </p>
-              {downloadUrl && (
-                <a
-                  href={downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
-                >
-                  <span>Download Resource</span>
-                  <ExternalLink className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
-                </a>
-              )}
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {downloadUrl && (
+                  <a
+                    href={downloadUrl}
+                    download
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
+                    <span>Download Resource</span>
+                  </a>
+                )}
+                {resource.url && resource.url !== '#' && (
+                  <a
+                    href={resource.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#EFECE6] bg-white px-4 py-2 text-xs font-semibold text-[#131313] hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#1C1B18] dark:text-[#F5F4F0] dark:hover:bg-[#2B2316]"
+                  >
+                    <span>Open Original</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
             </div>
           )}
         </div>
