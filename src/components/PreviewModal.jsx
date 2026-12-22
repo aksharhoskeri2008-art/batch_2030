@@ -16,8 +16,12 @@ export default function PreviewModal({ resource, onClose }) {
 
   const previewUrl = useMemo(() => {
     if (!resource) return null;
-    if (resource.previewUrl) return resource.previewUrl;
-    return toDrivePreviewUrl(resource.url);
+    return (
+      toDrivePreviewUrl(resource.previewUrl) ||
+      toDrivePreviewUrl(resource.url) ||
+      resource.previewUrl ||
+      null
+    );
   }, [resource]);
 
   const downloadUrl = useMemo(() => {
@@ -146,8 +150,10 @@ export default function PreviewModal({ resource, onClose }) {
                 key={previewUrl}
                 src={previewUrl}
                 title={resource.title || 'Document Preview'}
-                className="h-full w-full border-0 bg-white dark:bg-[#1C1B18]"
-                allow="autoplay"
+                className={`h-full w-full border-0 bg-white dark:bg-[#1C1B18] ${
+                  isFullscreen ? '' : 'rounded-b-2xl'
+                }`}
+                allow="autoplay; fullscreen"
                 onLoad={() => setIsLoading(false)}
               />
             </>

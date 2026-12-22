@@ -121,14 +121,20 @@ function normalizeNote(row) {
     id: row.id,
     driveId,
     source: 'supabase',
+    status: row.status || 'approved',
+    isApproved: (row.status || 'approved') === 'approved',
     title: row.title || 'Untitled Resource',
+    subject_id: row.subject_id || null,
     subjectId: row.subject_id || null,
+    subject_code: joinedSubject?.code || 'GEN',
     subjectCode: joinedSubject?.code || 'GEN',
+    subject: joinedSubject,
     subjectName: joinedSubject?.name || null,
     subjectShortName: joinedSubject?.short_name || joinedSubject?.code || null,
     accentColor: joinedSubject?.accent_color || '#6366F1',
     module: formattedModule,
     moduleNo: rawMod ?? null,
+    material_type: row.material_type || 'Notes',
     type: row.material_type || 'Notes',
     uploader: row.uploader_name || 'Contributor',
     uploadedAt: toDateOnly(row.created_at),
@@ -141,15 +147,20 @@ function normalizeNote(row) {
   };
 }
 
+function tokenizeSearchText(fileName, subFolder) {
+  return `${subFolder || ''} ${fileName || ''}`
+    .replace(/[_.-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function inferModuleFromText(fileName, subFolder, explicitModule) {
   if (explicitModule) {
     const m = String(explicitModule).match(/[1-6]/);
     if (m) return `Mod ${m[0]}`;
   }
-  const combined = `${subFolder || ''} ${fileName || ''}`;
-  const modMatch =
-    combined.match(/\b(?:mod(?:ule)?|unit|m)[\s._:-]*([1-6])\b/i) ||
-    combined.match(/(?:mod(?:ule)?|unit)[\s._:-]*([1-6])/i);
+  const normalized = tokenizeSearchText(fileName, subFolder);
+  const modMatch = normalized.match(/\b(?:mod(?:ule)?|unit|m)\s*([1-6])\b/i);
   if (modMatch?.[1]) {
     return `Mod ${modMatch[1]}`;
   }
@@ -161,17 +172,17 @@ function inferMaterialType(fileName, subFolder, explicitType) {
   if (explicitType && validTypes.has(explicitType)) {
     return explicitType;
   }
-  const combined = `${subFolder || ''} ${fileName || ''}`;
-  if (/\b(pyq|pyqs|previous\s*year|question\s*paper|qp|model\s*paper|see\s*paper|cie\s*paper)\b/i.test(combined)) {
+  const normalized = tokenizeSearchText(fileName, subFolder);
+  if (/\b(pyq|pyqs|previous\s*year|question\s*paper|qp|model\s*paper|see\s*paper|cie\s*paper)\b/i.test(normalized)) {
     return 'PYQ';
   }
-  if (/\b(lab|experiment|program|manual|viva|record)\b/i.test(combined)) {
+  if (/\b(lab|experiment|program|manual|viva|record)\b/i.test(normalized)) {
     return 'Lab';
   }
-  if (/\b(slide|slides|ppt|pptx|deck)\b/i.test(combined)) {
+  if (/\b(slide|slides|ppt|pptx|deck)\b/i.test(normalized)) {
     return 'Slides';
   }
-  if (/\b(imp|important|qb|question\s*bank|questions)\b/i.test(combined)) {
+  if (/\b(imp|important|qb|question\s*bank|questions)\b/i.test(normalized)) {
     return 'Important Qs';
   }
   return 'Notes';
@@ -183,12 +194,31 @@ function normalizeUrlForDedup(rawUrl) {
 }
 
 function extractDriveRows(payload) {
-  if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.files)) return payload.files;
+  if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.items)) return payload.items;
   if (Array.isArray(payload?.notes)) return payload.notes;
   return [];
+}
+
+function buildSubjectLookup(subjectsList) {
+  const lookup = {};
+  for (const sub of [...OFFICIAL_SUBJECTS_LIST, ...(subjectsList || [])]) {
+    const candidates = [
+      sub.code,
+      sub.subject_code,
+      sub.shortName,
+      sub.short_name,
+      sub.name,
+    ];
+    for (const c of candidates) {
+      if (c && typeof c === 'string') {
+        lookup[c.trim().toUpperCase()] = sub;
+      }
+    }
+  }
+  return lookup;
 }
 
 function normalizeDriveFile(item, subjectLookup) {
@@ -199,14 +229,22 @@ function normalizeDriveFile(item, subjectLookup) {
   ).trim();
   if (!fileName) return null;
 
-  const subjectCode = String(
-    item.subjectCode || item.subject || item.code || 'GEN'
+  const rawCodeOrName = String(
+    item.subjectCode || item.subject_code || item.subject || item.code || item.subjectName || 'GEN'
+  ).trim();
+  const subMeta =
+    subjectLookup[rawCodeOrName.toUpperCase()] ||
+    OFFICIAL_SUBJECT_MAP[rawCodeOrName.toUpperCase()] ||
+    null;
+
+  const resolvedSubjectCode = (
+    subMeta?.code ||
+    subMeta?.subject_code ||
+    rawCodeOrName ||
+    'GEN'
   )
     .trim()
     .toUpperCase();
-
-  const subMeta =
-    subjectLookup[subjectCode] || OFFICIAL_SUBJECT_MAP[subjectCode] || null;
 
   const subFolder = String(
     item.subFolder || item.subfolder || item.folder || item.folderName || ''
@@ -223,20 +261,21 @@ function normalizeDriveFile(item, subjectLookup) {
 
   const driveId =
     item.fileId ||
+    item.driveId ||
+    extractDriveFileId(rawUrl) ||
     (typeof item.id === 'string' && !item.id.includes(' ')
       ? item.id
-      : null) ||
-    extractDriveFileId(rawUrl);
+      : null);
 
   const inferredModule = inferModuleFromText(
     fileName,
     subFolder,
-    item.module || item.moduleNo
+    item.module || item.moduleNo || item.module_no
   );
   const inferredType = inferMaterialType(
     fileName,
     subFolder,
-    item.materialType || item.type
+    item.materialType || item.material_type || item.type
   );
 
   const uploadedAt = toDateOnly(
@@ -244,28 +283,39 @@ function normalizeDriveFile(item, subjectLookup) {
   );
 
   const previewUrl =
-    toDrivePreviewUrl(item.previewUrl || rawUrl) ||
-    (driveId ? `https://drive.google.com/file/d/${driveId}/preview` : null);
+    toDrivePreviewUrl(item.previewUrl) ||
+    (driveId ? `https://drive.google.com/file/d/${driveId}/preview` : null) ||
+    toDrivePreviewUrl(rawUrl);
 
   const downloadUrl = toDriveDownloadUrl(
     rawUrl,
     item.downloadUrl || item.webContentLink
   );
 
+  const cleanTitle = (item.title || fileName).replace(/\.[^/.]+$/, (ext) =>
+    ext.toLowerCase() === '.pdf' ? '' : ext
+  );
+
   return {
-    id: `drive-${driveId || fileName}-${subjectCode}`,
+    id: `drive-${driveId || fileName}-${resolvedSubjectCode}`,
     driveId: driveId || null,
     source: 'drive',
-    title: item.title || fileName,
+    status: 'approved',
+    isApproved: true,
+    title: cleanTitle || fileName,
+    subject_id: subMeta?.id || null,
     subjectId: subMeta?.id || null,
-    subjectCode,
+    subject_code: resolvedSubjectCode,
+    subjectCode: resolvedSubjectCode,
+    subject: subMeta || null,
     subjectName: subMeta?.name || item.subjectName || null,
-    subjectShortName: subMeta?.shortName || subjectCode,
-    accentColor: subMeta?.accentColor || '#F5A623',
+    subjectShortName: subMeta?.shortName || subMeta?.short_name || resolvedSubjectCode,
+    accentColor: subMeta?.accentColor || subMeta?.accent_color || '#F5A623',
     module: inferredModule,
     moduleNo: inferredModule.startsWith('Mod ')
       ? Number(inferredModule.replace('Mod ', ''))
       : null,
+    material_type: inferredType,
     type: inferredType,
     uploader:
       item.uploader || item.uploaderName || item.owner || 'Batch 2030 Drive',
@@ -285,17 +335,27 @@ function normalizeDriveFile(item, subjectLookup) {
 async function fetchDriveFeedFiles() {
   if (!BATCH_DRIVE_FEED_URL) return [];
   try {
-    // Plain GET request without custom headers to avoid CORS preflight with Google Apps Script
-    const response = await fetch(BATCH_DRIVE_FEED_URL);
-    if (!response.ok) return [];
-    const text = await response.text();
-    const trimmed = text.trim();
-    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) {
+    // Plain GET request with zero custom headers to avoid CORS preflight with Google Apps Script
+    const res = await fetch(BATCH_DRIVE_FEED_URL, {
+      method: 'GET',
+      redirect: 'follow',
+    });
+    if (!res.ok) {
+      console.warn(
+        `[ClassHub] Google Drive feed returned HTTP ${res.status}. Verify Apps Script is deployed as "Anyone".`
+      );
       return [];
     }
-    const parsed = JSON.parse(trimmed);
-    return extractDriveRows(parsed);
-  } catch {
+    const data = await res.json();
+    const driveFiles = Array.isArray(data?.files)
+      ? data.files
+      : extractDriveRows(data);
+    return driveFiles;
+  } catch (err) {
+    console.warn(
+      '[ClassHub] Failed to fetch live Google Drive notes feed (ensure Apps Script Web App access is set to "Anyone"):',
+      err
+    );
     return [];
   }
 }
@@ -499,10 +559,7 @@ export function useClassHubData() {
       const nextLogs = (logRes.data || []).map(normalizeClassLog);
       const nextSupabaseNotes = (noteRes.data || []).map(normalizeNote);
 
-      const subjectLookup = nextSubjects.reduce((acc, sub) => {
-        if (sub.code) acc[sub.code.toUpperCase()] = sub;
-        return acc;
-      }, {});
+      const subjectLookup = buildSubjectLookup(nextSubjects);
       const nextDriveNotes = (driveRawRows || [])
         .map((row) => normalizeDriveFile(row, subjectLookup))
         .filter(Boolean);
@@ -616,10 +673,7 @@ export function useClassHubData() {
           if (err) throw err;
 
           const nextSupabaseNotes = (data || []).map(normalizeNote);
-          const subjectLookup = snap.subjects.reduce((acc, sub) => {
-            if (sub.code) acc[sub.code.toUpperCase()] = sub;
-            return acc;
-          }, {});
+          const subjectLookup = buildSubjectLookup(snap.subjects);
           const nextDriveNotes = (driveRawRows || [])
             .map((row) => normalizeDriveFile(row, subjectLookup))
             .filter(Boolean);
