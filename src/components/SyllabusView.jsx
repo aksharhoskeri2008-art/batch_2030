@@ -458,7 +458,7 @@ export default function SyllabusView({
                       {note.type}
                     </span>
                     <span className="font-mono text-[10px] text-[#737373] dark:text-[#A19E95]">
-                      {note.module}
+                      {note.module || 'General'}
                     </span>
                     {note.uploadedAt && (
                       <span className="font-mono text-[10px] text-[#737373] dark:text-[#A19E95]">
@@ -477,7 +477,7 @@ export default function SyllabusView({
                     onClick={() =>
                       onPreviewResource?.({
                         title: note.title,
-                        subtitle: `${note.subjectCode} · ${note.module} · ${note.type}`,
+                        subtitle: `${note.subjectCode} · ${note.module || 'General'} · ${note.type}`,
                         subjectCode: note.subjectCode,
                         url: note.url,
                         previewUrl: note.previewUrl,

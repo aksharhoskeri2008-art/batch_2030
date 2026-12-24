@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
   ChevronDown,
+  ExternalLink,
   Eye,
   FolderKanban,
   Loader2,
@@ -11,6 +12,10 @@ import {
   UploadCloud,
   User,
 } from 'lucide-react';
+import {
+  getUploadFolderUrl,
+  SUBJECT_DRIVE_FOLDERS,
+} from '../config/links';
 import {
   formatDateShort,
   getSubjectMap,
@@ -43,6 +48,9 @@ export default function NotesVaultView({
   onOpenSubmitNote,
 }) {
   const hasSelectedSubject = selectedSubject && selectedSubject !== 'ALL';
+  const activeUploadUrl = getUploadFolderUrl(selectedSubject);
+  const isSubjectFolder =
+    hasSelectedSubject && Boolean(SUBJECT_DRIVE_FOLDERS[selectedSubject]);
 
   const handleOpenUploadModal = () => {
     onOpenSubmitNote?.(selectedSubject || 'ALL');
@@ -51,7 +59,7 @@ export default function NotesVaultView({
   const handleOpenInAppPreview = (item) => {
     onPreviewResource?.({
       title: item.title,
-      subtitle: `${item.subjectCode} · ${item.module} · ${item.type}`,
+      subtitle: `${item.subjectCode} · ${item.module || 'General'} · ${item.type}`,
       subjectCode: item.subjectCode,
       url: item.url,
       previewUrl: item.previewUrl,
@@ -89,12 +97,12 @@ export default function NotesVaultView({
       const sub = subjectMap[item.subjectCode];
       const subName = item.subjectName || sub?.name || '';
       return (
-        item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.uploader.toLowerCase().includes(q) ||
-        item.subjectCode.toLowerCase().includes(q) ||
-        item.module.toLowerCase().includes(q) ||
-        item.type.toLowerCase().includes(q) ||
+        (item.title || '').toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q) ||
+        (item.uploader || '').toLowerCase().includes(q) ||
+        (item.subjectCode || '').toLowerCase().includes(q) ||
+        (item.module || '').toLowerCase().includes(q) ||
+        (item.type || '').toLowerCase().includes(q) ||
         subName.toLowerCase().includes(q)
       );
     });
@@ -155,29 +163,32 @@ export default function NotesVaultView({
         </div>
       </div>
 
-      {/* In-App Note Upload Callout Banner */}
+      {/* In-App Upload & Google Drive Fallback Banner */}
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#EFECE6] bg-[#FFF7E8] p-4 transition-colors duration-200 dark:border-[#2C2A24] dark:bg-[#2B2316] sm:flex-row sm:items-center sm:px-5">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FFCD71]/70 text-[#734A00] dark:bg-[#F5A623]/25 dark:text-[#FFCD71]">
             <UploadCloud className="h-4 w-4" />
           </div>
           <p className="text-xs leading-relaxed text-[#734A00] dark:text-[#F5F4F0] sm:text-sm">
-            {hasSelectedSubject
-              ? `Sharing notes for ${selectedSubject}? Upload PDFs, slides, images, or PYQs directly on this website — no Google Drive needed.`
-              : 'Have notes or PYQs to share? Upload PDFs, slides, images, or documents directly on this website — they open right inside ClassHub.'}
+            {isSubjectFolder
+              ? `Sharing notes for ${selectedSubject}? Use + Submit Note above for direct uploads (max 25 MB), or drop larger PDFs straight into the ${selectedSubject} Drive folder.`
+              : 'Have notes or PYQs to share? Use + Submit Note above for direct uploads (max 25 MB), or upload larger files directly to our Batch 2030 Google Drive folder.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenUploadModal}
+        <a
+          href={activeUploadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
           className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2A2A2A] dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
         >
-          <UploadCloud className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
           <span>
-            {hasSelectedSubject ? `Upload ${selectedSubject} Note` : 'Upload Note'}
+            {isSubjectFolder
+              ? `Upload to ${selectedSubject} Drive`
+              : 'Upload to Google Drive'}
           </span>
-        </button>
+          <ExternalLink className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
+        </a>
       </div>
 
       {/* Filters Panel */}
@@ -332,7 +343,7 @@ export default function NotesVaultView({
             No approved notes yet
           </h2>
           <p className="mt-1 max-w-md text-sm text-[#737373] dark:text-[#A19E95]">
-            Approved module notes, lecture slides, lab manuals, and PYQs will appear here once uploaded and approved.
+            Notes, lecture slides, lab manuals, and PYQs from Google Drive will appear here once uploaded.
           </p>
         </div>
       ) : filteredNotes.length === 0 ? (
@@ -381,7 +392,7 @@ export default function NotesVaultView({
                         {item.type}
                       </span>
                       <span className="rounded-md border border-[#EFECE6] bg-[#F6F6F3] px-2 py-0.5 font-mono text-[11px] font-medium text-[#737373] dark:border-[#2C2A24] dark:bg-[#25231F] dark:text-[#A19E95]">
-                        {item.module}
+                        {item.module || 'General'}
                       </span>
                     </div>
 

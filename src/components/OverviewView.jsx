@@ -264,8 +264,6 @@ export default function OverviewView({
   notesVault,
   totalLogsCount,
   totalNotesCount,
-  pendingNotesCount,
-  isAdmin,
   selectedBatch,
   onBatchChange,
   timetableVersion = 0,
@@ -454,9 +452,7 @@ export default function OverviewView({
               </span>
             </div>
             <p className="mt-2 text-xs text-[#737373] dark:text-[#A19E95]">
-              {isAdmin && typeof pendingNotesCount === 'number'
-                ? `${pendingNotesCount} pending CR approval`
-                : 'Approved module notes, slides & PYQs'}
+              Live from Batch 2030 Google Drive
             </p>
           </div>
           <div className="mt-5 pt-2">
@@ -964,7 +960,7 @@ export default function OverviewView({
                       onClick={() =>
                         onPreviewResource?.({
                           title: note.title,
-                          subtitle: `${note.subjectCode} · ${note.module} · ${note.type}`,
+                          subtitle: `${note.subjectCode} · ${note.module || 'General'} · ${note.type}`,
                           subjectCode: note.subjectCode,
                           url: note.url,
                           previewUrl: note.previewUrl,

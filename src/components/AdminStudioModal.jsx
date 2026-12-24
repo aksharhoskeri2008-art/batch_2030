@@ -4,14 +4,15 @@ import {
   CalendarPlus,
   CalendarRange,
   CheckCircle2,
+  ExternalLink,
   Eye,
   FileCheck2,
-  Link2,
   Loader2,
   Megaphone,
   Pencil,
   Plus,
   Power,
+  RefreshCw,
   RotateCcw,
   Shield,
   Trash2,
@@ -19,6 +20,8 @@ import {
   UserCog,
   X,
 } from 'lucide-react';
+import { getUploadFolderUrl } from '../config/links';
+import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
 import { supabase } from '../lib/supabaseClient';
 import {
   formatDateShort,
@@ -26,7 +29,6 @@ import {
   MATERIAL_TYPE_STYLES,
 } from '../utils/formatters';
 import {
-  deleteNoteFile,
   deriveTitleFromFilename,
   NOTE_FILE_ACCEPT_ATTR,
   uploadNoteFile,
@@ -69,7 +71,9 @@ export default function AdminStudioModal({
   profile,
   subjects,
   classLogs,
+  notesVault = [],
   onDataChanged,
+  onNoteUploaded,
   onPreviewResource,
   onToast,
 }) {
@@ -101,21 +105,17 @@ export default function AdminStudioModal({
   // Studio-fetched admin lists
   const [allAnnouncements, setAllAnnouncements] = useState([]);
   const [profilesList, setProfilesList] = useState([]);
-  const [pendingNotes, setPendingNotes] = useState([]);
-  const [approvedNotes, setApprovedNotes] = useState([]);
   const [weekOverrides, setWeekOverrides] = useState([]);
   const [studioLoading, setStudioLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
-  // Direct Publish Note form state
-  const [pubMode, setPubMode] = useState('file'); // 'file' | 'link'
+  // Google Drive Direct Upload form state
   const [pubFile, setPubFile] = useState(null);
   const pubFileInputRef = useRef(null);
-  const [pubSubjectId, setPubSubjectId] = useState('');
-  const [pubModuleNo, setPubModuleNo] = useState('1');
+  const [pubSubjectCode, setPubSubjectCode] = useState('MA11CT01');
+  const [pubModule, setPubModule] = useState('');
   const [pubTitle, setPubTitle] = useState('');
   const [pubMaterialType, setPubMaterialType] = useState('Notes');
-  const [pubResourceUrl, setPubResourceUrl] = useState('');
   const [pubSubmitting, setPubSubmitting] = useState(false);
 
   // Weekly Timetable Override state
@@ -151,23 +151,15 @@ export default function AdminStudioModal({
     due_date: '',
     tag: 'Pinned',
   });
-  const [editingNoteId, setEditingNoteId] = useState(null);
-  const [editNoteDraft, setEditNoteDraft] = useState({
-    subject_id: '',
-    module_no: '1',
-    material_type: 'Notes',
-    title: '',
-    resource_url: '',
-  });
 
   useEffect(() => {
     if (!logSubjectId && subjects.length > 0) {
       setLogSubjectId(subjects[0].id);
     }
-    if (!pubSubjectId && subjects.length > 0) {
-      setPubSubjectId(subjects[0].id);
+    if (!pubSubjectCode && subjects.length > 0) {
+      setPubSubjectCode(subjects[0].code);
     }
-  }, [subjects, logSubjectId, pubSubjectId]);
+  }, [subjects, logSubjectId, pubSubjectCode]);
 
   const fetchAdminLists = useCallback(async () => {
     if (!supabase) return;
@@ -179,51 +171,32 @@ export default function AdminStudioModal({
       const rangeEnd =
         nextWeekDays[nextWeekDays.length - 1]?.dateIso || getTodayIso();
 
-      const [annRes, profRes, pendingNotesRes, approvedNotesRes, overridesRes] =
-        await Promise.all([
-          supabase
-            .from('announcements')
-            .select('id, title, details, due_date, tag, is_active, created_at')
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('profiles')
-            .select('id, email, full_name, role, created_at')
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('notes')
-            .select(
-              'id, subject_id, module_no, title, material_type, resource_url, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)'
-            )
-            .eq('status', 'pending')
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('notes')
-            .select(
-              'id, subject_id, module_no, title, material_type, resource_url, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)'
-            )
-            .eq('status', 'approved')
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('timetable_overrides')
-            .select(
-              'id, override_date, slot_time, action_type, subject_name, batch, note, updated_by, created_at'
-            )
-            .gte('override_date', rangeStart)
-            .lte('override_date', rangeEnd)
-            .order('override_date', { ascending: true })
-            .order('slot_time', { ascending: true }),
-        ]);
+      const [annRes, profRes, overridesRes] = await Promise.all([
+        supabase
+          .from('announcements')
+          .select('id, title, details, due_date, tag, is_active, created_at')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('profiles')
+          .select('id, email, full_name, role, created_at')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('timetable_overrides')
+          .select(
+            'id, override_date, slot_time, action_type, subject_name, batch, note, updated_by, created_at'
+          )
+          .gte('override_date', rangeStart)
+          .lte('override_date', rangeEnd)
+          .order('override_date', { ascending: true })
+          .order('slot_time', { ascending: true }),
+      ]);
 
       if (annRes.error) throw annRes.error;
       if (profRes.error) throw profRes.error;
-      if (pendingNotesRes.error) throw pendingNotesRes.error;
-      if (approvedNotesRes.error) throw approvedNotesRes.error;
       if (overridesRes.error) throw overridesRes.error;
 
       setAllAnnouncements(annRes.data || []);
       setProfilesList(profRes.data || []);
-      setPendingNotes(pendingNotesRes.data || []);
-      setApprovedNotes(approvedNotesRes.data || []);
       setWeekOverrides(overridesRes.data || []);
     } catch (err) {
       onToast({
@@ -634,57 +607,7 @@ export default function AdminStudioModal({
     }
   };
 
-  // --- Notes & Approvals Actions ---
-  const handleApproveNote = async (note) => {
-    if (!supabase) return;
-    setBusyId(note.id);
-    try {
-      const { error } = await supabase
-        .from('notes')
-        .update({ status: 'approved' })
-        .eq('id', note.id);
-      if (error) throw error;
-      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
-      onToast({
-        type: 'success',
-        title: 'Note approved',
-        message: `"${note.title}" is now live in the Notes Vault.`,
-      });
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Could not approve note',
-        message: err?.message,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleRejectNote = async (note) => {
-    if (!supabase) return;
-    setBusyId(note.id);
-    try {
-      const { error } = await supabase.from('notes').delete().eq('id', note.id);
-      if (error) throw error;
-      await deleteNoteFile(supabase, note.resource_url);
-      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
-      onToast({
-        type: 'success',
-        title: 'Note rejected',
-        message: `Removed "${note.title}".`,
-      });
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Could not reject note',
-        message: err?.message,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
+  // --- Google Drive Notes Actions ---
   const handleSelectPubFile = (file) => {
     if (!file) return;
     const validationErr = validateNoteFile(file);
@@ -704,130 +627,54 @@ export default function AdminStudioModal({
 
   const handleDirectPublishNote = async (e) => {
     e.preventDefault();
-    if (!supabase || !pubSubjectId) return;
+    if (!pubSubjectCode) return;
 
-    if (pubMode === 'file' && !pubFile) {
+    if (!pubFile) {
       onToast({
         type: 'error',
         title: 'File required',
-        message: 'Choose a file to upload or switch to Paste Link.',
-      });
-      return;
-    }
-
-    if (pubMode === 'link' && !pubResourceUrl.trim()) {
-      onToast({
-        type: 'error',
-        title: 'URL required',
-        message: 'Paste a resource URL or switch to Upload File.',
+        message: 'Choose a file to upload to Google Drive.',
       });
       return;
     }
 
     setPubSubmitting(true);
     try {
-      let finalUrl = pubResourceUrl.trim();
-      if (pubMode === 'file') {
-        const subObj = subjects.find((s) => s.id === pubSubjectId);
-        const uploaded = await uploadNoteFile({
-          supabase,
-          file: pubFile,
-          subjectCode: subObj?.code || 'GEN',
-          moduleNo: pubModuleNo,
-        });
-        finalUrl = uploaded.publicUrl;
-      }
-
-      const { error } = await supabase.from('notes').insert({
-        subject_id: pubSubjectId,
-        module_no: Number(pubModuleNo),
+      const uploader = profile?.full_name || profile?.email || 'Admin/CR';
+      const uploaded = await uploadNoteFile({
+        file: pubFile,
+        subjectCode: pubSubjectCode,
         title: pubTitle.trim(),
-        material_type: pubMaterialType,
-        resource_url: finalUrl,
-        uploaded_by: profile.id,
-        uploader_name: profile.full_name || profile.email || 'Admin/CR',
-        status: 'approved',
+        module: pubModule || null,
+        materialType: pubMaterialType,
+        uploader,
       });
-      if (error) throw error;
 
       setPubTitle('');
-      setPubResourceUrl('');
       setPubFile(null);
       if (pubFileInputRef.current) pubFileInputRef.current.value = '';
-      setPubModuleNo('1');
+      setPubModule('');
       setPubMaterialType('Notes');
-      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
+
+      if (onNoteUploaded) {
+        await onNoteUploaded(uploaded);
+      } else {
+        await onDataChanged('notes');
+      }
+
       onToast({
         type: 'success',
-        title: 'Note published',
-        message: 'Added directly to the public Notes Vault.',
+        title: 'Uploaded to Google Drive',
+        message: `"${uploaded.title}" is now live in the Notes Vault.`,
       });
     } catch (err) {
       onToast({
         type: 'error',
-        title: 'Could not publish note',
-        message: err?.message || 'Unknown database error.',
+        title: 'Could not upload note',
+        message: err?.message || 'Google Drive upload failed.',
       });
     } finally {
       setPubSubmitting(false);
-    }
-  };
-
-  const handleSaveNoteEdit = async (e) => {
-    e.preventDefault();
-    if (!supabase || !editingNoteId) return;
-    setBusyId(editingNoteId);
-    try {
-      const { error } = await supabase
-        .from('notes')
-        .update({
-          subject_id: editNoteDraft.subject_id,
-          module_no: Number(editNoteDraft.module_no),
-          material_type: editNoteDraft.material_type,
-          title: editNoteDraft.title.trim(),
-          resource_url: editNoteDraft.resource_url.trim(),
-        })
-        .eq('id', editingNoteId);
-      if (error) throw error;
-      setEditingNoteId(null);
-      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
-      onToast({
-        type: 'success',
-        title: 'Note updated',
-        message: 'Changes are now live in Notes Vault.',
-      });
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Could not update note',
-        message: err?.message,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDeletePublishedNote = async (note) => {
-    if (!supabase) return;
-    setBusyId(note.id);
-    try {
-      const { error } = await supabase.from('notes').delete().eq('id', note.id);
-      if (error) throw error;
-      await deleteNoteFile(supabase, note.resource_url);
-      await Promise.all([onDataChanged('notes'), fetchAdminLists()]);
-      onToast({
-        type: 'success',
-        title: 'Note deleted',
-        message: `Removed "${note.title}".`,
-      });
-    } catch (err) {
-      onToast({
-        type: 'error',
-        title: 'Could not delete note',
-        message: err?.message,
-      });
-    } finally {
-      setBusyId(null);
     }
   };
 
@@ -977,9 +824,8 @@ export default function AdminStudioModal({
             { id: 'announcements', label: 'Announcements & Admins', icon: Megaphone },
             {
               id: 'notes',
-              label: 'Notes & Approvals',
+              label: `Google Drive Notes (${notesVault.length})`,
               icon: FileCheck2,
-              badge: pendingNotes.length,
             },
             { id: 'timetable', label: 'Weekly Timetable', icon: CalendarRange },
           ].map((tab) => {
@@ -1875,29 +1721,187 @@ export default function AdminStudioModal({
             </div>
           )}
 
-          {/* TAB 4: NOTES & APPROVALS */}
+          {/* TAB 4: GOOGLE DRIVE NOTES */}
           {activeTab === 'notes' && (
             <div className="space-y-8">
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#737373] dark:text-[#A19E95]">
-                  Pending Student Submissions ({pendingNotes.length})
-                </h3>
-
-                {studioLoading ? (
-                  <div className="flex items-center gap-2 text-xs text-[#737373] dark:text-[#A19E95]">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#F5A623]" />
-                    <span>Loading pending notes...</span>
+              <form
+                onSubmit={handleDirectPublishNote}
+                className="space-y-4 rounded-2xl border border-[#EFECE6] bg-[#FBFBF9] p-4 dark:border-[#2C2A24] dark:bg-[#161512]"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
+                      Upload Note to Batch 2030 Google Drive
+                    </h3>
+                    <p className="text-xs text-[#737373] dark:text-[#A19E95]">
+                      Stored directly in our 15 GB Google Drive — zero Supabase storage used
+                    </p>
                   </div>
-                ) : pendingNotes.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-[#E8E5DF] dark:border-[#322F28] p-6 text-center text-xs text-[#737373] dark:text-[#A19E95]">
-                    No pending notes waiting for approval.
+                  <a
+                    href={getUploadFolderUrl(pubSubjectCode)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF7E8] px-3 py-1.5 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/70 transition-colors hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
+                  >
+                    <span>Open Drive Folder</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                      Subject *
+                    </label>
+                    <select
+                      required
+                      value={pubSubjectCode}
+                      onChange={(e) => setPubSubjectCode(e.target.value)}
+                      className={inputClass}
+                    >
+                      {(subjects.length > 0 ? subjects : OFFICIAL_SUBJECTS_LIST).map((sub) => (
+                        <option key={sub.id || sub.code} value={sub.code}>
+                          {sub.code} — {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                      Module
+                    </label>
+                    <select
+                      value={pubModule}
+                      onChange={(e) => setPubModule(e.target.value)}
+                      className={`${inputClass} font-mono`}
+                    >
+                      <option value="">General / All</option>
+                      {NOTE_MODULE_NUMBERS.map((num) => (
+                        <option key={num} value={`Mod ${num}`}>
+                          Module {num}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                      Material Type *
+                    </label>
+                    <select
+                      required
+                      value={pubMaterialType}
+                      onChange={(e) => setPubMaterialType(e.target.value)}
+                      className={inputClass}
+                    >
+                      {NOTE_MATERIAL_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                      Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={pubTitle}
+                      onChange={(e) => setPubTitle(e.target.value)}
+                      placeholder="e.g., Module 1 Complete Faculty Slides"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
+                      Upload File *
+                    </label>
+                    <input
+                      ref={pubFileInputRef}
+                      type="file"
+                      accept={NOTE_FILE_ACCEPT_ATTR}
+                      onChange={(e) => handleSelectPubFile(e.target.files?.[0])}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => pubFileInputRef.current?.click()}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-[#E8E5DF] bg-white px-3 py-2 text-left text-xs text-[#131313] transition-colors hover:border-[#FFCD71] hover:bg-[#FFF7E8] dark:border-[#322F28] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316]"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <UploadCloud className="h-4 w-4 shrink-0 text-[#F5A623]" />
+                        <span className="truncate font-medium">
+                          {pubFile
+                            ? pubFile.name
+                            : 'Choose PDF, PPT, DOC, image (max 25 MB)'}
+                        </span>
+                      </span>
+                      {pubFile && (
+                        <span className="shrink-0 font-mono text-[10px] text-[#734A00] dark:text-[#FFCD71]">
+                          {formatFileSize(pubFile.size)}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <a
+                    href={getUploadFolderUrl(pubSubjectCode)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#734A00] hover:underline dark:text-[#FFCD71]"
+                  >
+                    <span>File over 25 MB? Upload directly to Drive</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <button
+                    type="submit"
+                    disabled={pubSubmitting}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-60 dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
+                  >
+                    {pubSubmitting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFCD71] dark:text-[#131313]" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
+                    )}
+                    <span>{pubSubmitting ? 'Uploading...' : 'Upload to Drive'}</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Live Google Drive Notes Feed List */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#737373] dark:text-[#A19E95]">
+                    Live Google Drive Notes ({notesVault.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => onDataChanged('notes')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#EFECE6] bg-white px-2.5 py-1 text-xs font-semibold text-[#131313] transition-colors hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#1C1B18] dark:text-[#F5F4F0] dark:hover:bg-[#2B2316]"
+                  >
+                    <RefreshCw className="h-3 w-3 text-[#F5A623]" />
+                    <span>Refresh Feed</span>
+                  </button>
+                </div>
+
+                {notesVault.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#E8E5DF] p-6 text-center text-xs text-[#737373] dark:border-[#322F28] dark:text-[#A19E95]">
+                    No files returned from Google Drive yet. Upload one above or directly into a subject folder.
                   </p>
                 ) : (
                   <div className="divide-y divide-[#EFECE6] rounded-2xl border border-[#EFECE6] bg-white dark:divide-[#2C2A24] dark:border-[#2C2A24] dark:bg-[#1C1B18]">
-                    {pendingNotes.map((note) => {
-                      const sub = note.subjects;
+                    {notesVault.map((note) => {
                       const typeStyle =
-                        MATERIAL_TYPE_STYLES[note.material_type] ||
+                        MATERIAL_TYPE_STYLES[note.type] ||
                         MATERIAL_TYPE_STYLES.Notes;
 
                       return (
@@ -1905,43 +1909,29 @@ export default function AdminStudioModal({
                           key={note.id}
                           className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
                         >
-                          <div className="min-w-0 space-y-1.5">
+                          <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="rounded bg-[#FFF7E8] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]">
-                                {sub?.code || 'SUB'}
+                                {note.subjectCode}
                               </span>
                               <span className="rounded border border-[#EFECE6] bg-[#F6F6F3] px-1.5 py-0.5 font-mono text-[11px] text-[#737373] dark:border-[#2C2A24] dark:bg-[#25231F] dark:text-[#A19E95]">
-                                Mod {note.module_no}
+                                {note.module || 'General'}
                               </span>
                               <span
                                 className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${typeStyle}`}
                               >
-                                {note.material_type}
+                                {note.type}
                               </span>
                             </div>
-
                             <p className="text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
                               {note.title}
                             </p>
-
                             <div className="flex flex-wrap items-center gap-3 text-xs text-[#737373] dark:text-[#A19E95]">
-                              <span>Uploaded by {note.uploader_name || 'Student'}</span>
-                              {note.resource_url && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onPreviewResource?.({
-                                      title: note.title,
-                                      subtitle: `${sub?.code || 'SUB'} · Mod ${note.module_no} · ${note.material_type}`,
-                                      subjectCode: sub?.code || null,
-                                      url: note.resource_url,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 font-semibold text-[#734A00] hover:underline dark:text-[#FFCD71]"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  <span>Preview Resource</span>
-                                </button>
+                              <span>By {note.uploader || 'Batch 2030 Drive'}</span>
+                              {note.uploadedAt && (
+                                <span className="font-mono text-[11px]">
+                                  · {formatDateShort(note.uploadedAt)}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -1949,419 +1939,22 @@ export default function AdminStudioModal({
                           <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleApproveNote(note)}
-                              disabled={busyId === note.id}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EAFCEB] px-3 py-1.5 text-xs font-semibold text-[#178E17] ring-1 ring-emerald-200 transition-colors hover:bg-emerald-100 disabled:opacity-50 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/50 dark:hover:bg-emerald-950"
+                              onClick={() =>
+                                onPreviewResource?.({
+                                  title: note.title,
+                                  subtitle: `${note.subjectCode} · ${note.module || 'General'} · ${note.type}`,
+                                  subjectCode: note.subjectCode,
+                                  url: note.url,
+                                  previewUrl: note.previewUrl,
+                                  downloadUrl: note.downloadUrl,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF7E8] px-3 py-1.5 text-xs font-semibold text-[#734A00] ring-1 ring-[#FFCD71]/60 hover:bg-[#FEEBC8] dark:bg-[#2B2316] dark:text-[#FFCD71] dark:ring-[#4A3B22] dark:hover:bg-[#382D1C]"
                             >
-                              {busyId === note.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-[#25CD25]" />
-                              )}
-                              <span>Approve</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRejectNote(note)}
-                              disabled={busyId === note.id}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-[#B01212] transition-colors hover:bg-rose-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-[#F87171] dark:hover:bg-red-950/60 disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Reject</span>
+                              <Eye className="h-3.5 w-3.5 text-[#F5A623]" />
+                              <span>View Note</span>
                             </button>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <form
-                onSubmit={handleDirectPublishNote}
-                className="space-y-4 rounded-2xl border border-[#EFECE6] bg-[#FBFBF9] p-4 dark:border-[#2C2A24] dark:bg-[#161512]"
-              >
-                <div>
-                  <h3 className="text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
-                    Direct Publish Note
-                  </h3>
-                  <p className="text-xs text-[#737373] dark:text-[#A19E95]">
-                    Publishes immediately to the Notes Vault with approved status
-                  </p>
-                </div>
-
-                {subjects.length === 0 ? (
-                  <div className="rounded-xl border border-[#FDE6BD] bg-[#FFF7E8] p-3 text-xs text-[#734A00] dark:border-[#4A3B22] dark:bg-[#2B2316] dark:text-[#FFCD71]">
-                    Add at least one subject in the <strong>Subjects</strong> tab before publishing a note.
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-4">
-                      <div className="sm:col-span-2">
-                        <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Subject *
-                        </label>
-                        <select
-                          required
-                          value={pubSubjectId}
-                          onChange={(e) => setPubSubjectId(e.target.value)}
-                          className={inputClass}
-                        >
-                          {subjects.map((sub) => (
-                            <option key={sub.id} value={sub.id}>
-                              {sub.code} — {sub.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Module *
-                        </label>
-                        <select
-                          required
-                          value={pubModuleNo}
-                          onChange={(e) => setPubModuleNo(e.target.value)}
-                          className={`${inputClass} font-mono`}
-                        >
-                          {NOTE_MODULE_NUMBERS.map((num) => (
-                            <option key={num} value={String(num)}>
-                              Module {num}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Material Type *
-                        </label>
-                        <select
-                          required
-                          value={pubMaterialType}
-                          onChange={(e) => setPubMaterialType(e.target.value)}
-                          className={inputClass}
-                        >
-                          {NOTE_MATERIAL_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                          Title *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={pubTitle}
-                          onChange={(e) => setPubTitle(e.target.value)}
-                          placeholder="e.g., Module 1 Complete Faculty Slides"
-                          className={inputClass}
-                        />
-                      </div>
-
-                      <div>
-                        <div className="mb-1 flex items-center justify-between gap-2">
-                          <label className="text-xs font-semibold text-[#131313] dark:text-[#F5F4F0]">
-                            {pubMode === 'file' ? 'Upload File *' : 'Resource URL *'}
-                          </label>
-                          <div className="inline-flex rounded-lg border border-[#EFECE6] bg-white p-0.5 text-[10px] font-semibold dark:border-[#2C2A24] dark:bg-[#1C1B18]">
-                            <button
-                              type="button"
-                              onClick={() => setPubMode('file')}
-                              className={`rounded-md px-2 py-0.5 ${
-                                pubMode === 'file'
-                                  ? 'bg-[#FFF7E8] text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]'
-                                  : 'text-[#737373] dark:text-[#A19E95]'
-                              }`}
-                            >
-                              File
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPubMode('link')}
-                              className={`rounded-md px-2 py-0.5 ${
-                                pubMode === 'link'
-                                  ? 'bg-[#FFF7E8] text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]'
-                                  : 'text-[#737373] dark:text-[#A19E95]'
-                              }`}
-                            >
-                              Link
-                            </button>
-                          </div>
-                        </div>
-
-                        {pubMode === 'file' ? (
-                          <div>
-                            <input
-                              ref={pubFileInputRef}
-                              type="file"
-                              accept={NOTE_FILE_ACCEPT_ATTR}
-                              onChange={(e) => handleSelectPubFile(e.target.files?.[0])}
-                              className="hidden"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => pubFileInputRef.current?.click()}
-                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-[#E8E5DF] bg-white px-3 py-2 text-left text-xs text-[#131313] transition-colors hover:border-[#FFCD71] hover:bg-[#FFF7E8] dark:border-[#322F28] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:border-[#F5A623] dark:hover:bg-[#2B2316]"
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <UploadCloud className="h-4 w-4 shrink-0 text-[#F5A623]" />
-                                <span className="truncate font-medium">
-                                  {pubFile
-                                    ? pubFile.name
-                                    : 'Choose PDF, PPT, DOC, image (max 50 MB)'}
-                                </span>
-                              </span>
-                              {pubFile && (
-                                <span className="shrink-0 font-mono text-[10px] text-[#734A00] dark:text-[#FFCD71]">
-                                  {formatFileSize(pubFile.size)}
-                                </span>
-                              )}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="relative">
-                            <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737373] dark:text-[#8A877F]" />
-                            <input
-                              type="url"
-                              required={pubMode === 'link'}
-                              value={pubResourceUrl}
-                              onChange={(e) => setPubResourceUrl(e.target.value)}
-                              placeholder="https://example.com/notes.pdf"
-                              className={`${inputClass} pl-9`}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={pubSubmitting}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#131313] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-60 dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
-                      >
-                        {pubSubmitting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FFCD71] dark:text-[#131313]" />
-                        ) : (
-                          <Plus className="h-3.5 w-3.5 text-[#FFCD71] dark:text-[#131313]" />
-                        )}
-                        <span>Publish Directly</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </form>
-
-              {/* Published / Approved Notes Management */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#737373] dark:text-[#A19E95]">
-                  Published Notes ({approvedNotes.length})
-                </h3>
-
-                {studioLoading ? (
-                  <div className="flex items-center gap-2 text-xs text-[#737373] dark:text-[#A19E95]">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#F5A623]" />
-                    <span>Loading published notes...</span>
-                  </div>
-                ) : approvedNotes.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-[#E8E5DF] p-6 text-center text-xs text-[#737373] dark:border-[#322F28] dark:text-[#A19E95]">
-                    No approved notes published yet.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#EFECE6] rounded-2xl border border-[#EFECE6] bg-white dark:divide-[#2C2A24] dark:border-[#2C2A24] dark:bg-[#1C1B18]">
-                    {approvedNotes.map((note) => {
-                      const sub = note.subjects;
-                      const typeStyle =
-                        MATERIAL_TYPE_STYLES[note.material_type] ||
-                        MATERIAL_TYPE_STYLES.Notes;
-
-                      return (
-                        <div key={note.id} className="p-4">
-                          {editingNoteId === note.id ? (
-                            <form onSubmit={handleSaveNoteEdit} className="space-y-2.5">
-                              <div className="grid gap-2.5 sm:grid-cols-4">
-                                <select
-                                  required
-                                  value={editNoteDraft.subject_id}
-                                  onChange={(e) =>
-                                    setEditNoteDraft((d) => ({
-                                      ...d,
-                                      subject_id: e.target.value,
-                                    }))
-                                  }
-                                  className={`${inputClass} sm:col-span-2`}
-                                >
-                                  {subjects.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {s.code} — {s.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  required
-                                  value={editNoteDraft.module_no}
-                                  onChange={(e) =>
-                                    setEditNoteDraft((d) => ({
-                                      ...d,
-                                      module_no: e.target.value,
-                                    }))
-                                  }
-                                  className={`${inputClass} font-mono`}
-                                >
-                                  {NOTE_MODULE_NUMBERS.map((num) => (
-                                    <option key={num} value={String(num)}>
-                                      Module {num}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  required
-                                  value={editNoteDraft.material_type}
-                                  onChange={(e) =>
-                                    setEditNoteDraft((d) => ({
-                                      ...d,
-                                      material_type: e.target.value,
-                                    }))
-                                  }
-                                  className={inputClass}
-                                >
-                                  {NOTE_MATERIAL_TYPES.map((t) => (
-                                    <option key={t} value={t}>
-                                      {t}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="grid gap-2.5 sm:grid-cols-2">
-                                <input
-                                  type="text"
-                                  required
-                                  value={editNoteDraft.title}
-                                  onChange={(e) =>
-                                    setEditNoteDraft((d) => ({
-                                      ...d,
-                                      title: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Title"
-                                  className={inputClass}
-                                />
-                                <input
-                                  type="url"
-                                  required
-                                  value={editNoteDraft.resource_url}
-                                  onChange={(e) =>
-                                    setEditNoteDraft((d) => ({
-                                      ...d,
-                                      resource_url: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Resource URL"
-                                  className={inputClass}
-                                />
-                              </div>
-                              <div className="flex justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingNoteId(null)}
-                                  className="rounded-lg border border-[#EFECE6] px-2.5 py-1.5 text-xs font-semibold text-[#737373] hover:bg-[#F6F6F3] dark:border-[#2C2A24] dark:text-[#A19E95] dark:hover:bg-[#25231F]"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="submit"
-                                  disabled={busyId === note.id}
-                                  className="rounded-lg bg-[#131313] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2A2A2A] disabled:opacity-50 dark:bg-[#FFCD71] dark:text-[#131313] dark:hover:bg-[#F5A623]"
-                                >
-                                  Save
-                                </button>
-                              </div>
-                            </form>
-                          ) : (
-                            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="rounded bg-[#FFF7E8] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#734A00] dark:bg-[#2B2316] dark:text-[#FFCD71]">
-                                    {sub?.code || 'SUB'}
-                                  </span>
-                                  <span className="rounded border border-[#EFECE6] bg-[#F6F6F3] px-1.5 py-0.5 font-mono text-[11px] text-[#737373] dark:border-[#2C2A24] dark:bg-[#25231F] dark:text-[#A19E95]">
-                                    Mod {note.module_no}
-                                  </span>
-                                  <span
-                                    className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${typeStyle}`}
-                                  >
-                                    {note.material_type}
-                                  </span>
-                                </div>
-                                <p className="text-sm font-bold text-[#131313] dark:text-[#F5F4F0]">
-                                  {note.title}
-                                </p>
-                                <div className="flex flex-wrap items-center gap-3 text-xs text-[#737373] dark:text-[#A19E95]">
-                                  <span>By {note.uploader_name || 'Admin/CR'}</span>
-                                  {note.resource_url && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        onPreviewResource?.({
-                                          title: note.title,
-                                          subtitle: `${sub?.code || 'SUB'} · Mod ${note.module_no} · ${note.material_type}`,
-                                          subjectCode: sub?.code || null,
-                                          url: note.resource_url,
-                                        })
-                                      }
-                                      className="inline-flex items-center gap-1 font-semibold text-[#734A00] hover:underline dark:text-[#FFCD71]"
-                                    >
-                                      <Eye className="h-3.5 w-3.5" />
-                                      <span>View Note</span>
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingNoteId(note.id);
-                                    setEditNoteDraft({
-                                      subject_id: note.subject_id || subjects[0]?.id || '',
-                                      module_no: String(note.module_no || 1),
-                                      material_type: note.material_type || 'Notes',
-                                      title: note.title || '',
-                                      resource_url: note.resource_url || '',
-                                    });
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-[#EFECE6] bg-[#FBFBF9] px-2.5 py-1.5 text-xs font-semibold text-[#131313] hover:bg-[#FFF7E8] dark:border-[#2C2A24] dark:bg-[#161512] dark:text-[#F5F4F0] dark:hover:bg-[#2B2316]"
-                                >
-                                  <Pencil className="h-3.5 w-3.5 text-[#F5A623]" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePublishedNote(note)}
-                                  disabled={busyId === note.id}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-[#B01212] hover:bg-rose-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-[#F87171] dark:hover:bg-red-950/60"
-                                >
-                                  {busyId === note.id ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </div>
                       );
                     })}

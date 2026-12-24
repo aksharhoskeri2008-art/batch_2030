@@ -5,16 +5,12 @@ import { OFFICIAL_SUBJECTS_LIST } from '../data/syllabusData';
 import {
   extractDriveFileId,
   formatFileSize,
-  getUrlExtension,
-  isSupabaseStorageUrl,
-  resolvePreviewUrl,
   toDateOnly,
   toDriveDownloadUrl,
   toDrivePreviewUrl,
-  toResourceDownloadUrl,
 } from '../utils/formatters';
 
-const CACHE_KEY = 'classhub_cache_v1';
+const CACHE_KEY = 'classhub_cache_v2';
 const PAGE_SIZE = 25;
 
 const OFFICIAL_SUBJECT_MAP = OFFICIAL_SUBJECTS_LIST.reduce((acc, sub) => {
@@ -28,8 +24,6 @@ const SUBJECT_COLUMNS =
   'id, code, name, short_name, faculty_name, accent_color, created_at';
 const CLASS_LOG_COLUMNS =
   'id, subject_id, class_date, topic_covered, resource_url, created_by, created_at, subjects(code, name, short_name, accent_color)';
-const NOTE_COLUMNS =
-  'id, subject_id, module_no, title, material_type, resource_url, uploaded_by, uploader_name, status, created_at, subjects(code, name, short_name, accent_color)';
 
 function normalizeSubject(row) {
   return {
@@ -109,51 +103,6 @@ function normalizeClassLog(row) {
   };
 }
 
-function normalizeNote(row) {
-  const joinedSubject = row.subjects || null;
-  const rawMod = row.module_no;
-  const formattedModule =
-    rawMod !== null &&
-    rawMod !== undefined &&
-    (typeof rawMod === 'number' || /^\d+$/.test(String(rawMod)))
-      ? `Mod ${rawMod}`
-      : rawMod || 'General';
-  const url = row.resource_url || '#';
-  const driveId = extractDriveFileId(url);
-  const isHostedUpload = isSupabaseStorageUrl(url);
-  const extLabel = getUrlExtension(url).replace('.', '').toUpperCase();
-  const resolvedPreview = resolvePreviewUrl(url);
-
-  return {
-    id: row.id,
-    driveId,
-    source: isHostedUpload ? 'storage' : 'supabase',
-    status: row.status || 'approved',
-    isApproved: (row.status || 'approved') === 'approved',
-    title: row.title || 'Untitled Resource',
-    subject_id: row.subject_id || null,
-    subjectId: row.subject_id || null,
-    subject_code: joinedSubject?.code || 'GEN',
-    subjectCode: joinedSubject?.code || 'GEN',
-    subject: joinedSubject,
-    subjectName: joinedSubject?.name || null,
-    subjectShortName: joinedSubject?.short_name || joinedSubject?.code || null,
-    accentColor: joinedSubject?.accent_color || '#6366F1',
-    module: formattedModule,
-    moduleNo: rawMod ?? null,
-    material_type: row.material_type || 'Notes',
-    type: row.material_type || 'Notes',
-    uploader: row.uploader_name || 'Contributor',
-    uploadedAt: toDateOnly(row.created_at),
-    verified: row.status === 'approved',
-    sizeLabel: isHostedUpload ? (extLabel || 'Uploaded File') : (extLabel || null),
-    description: '',
-    url,
-    previewUrl: resolvedPreview.url,
-    downloadUrl: toResourceDownloadUrl(url),
-  };
-}
-
 function tokenizeSearchText(fileName, subFolder) {
   return `${subFolder || ''} ${fileName || ''}`
     .replace(/[_.-]+/g, ' ')
@@ -171,7 +120,7 @@ function inferModuleFromText(fileName, subFolder, explicitModule) {
   if (modMatch?.[1]) {
     return `Mod ${modMatch[1]}`;
   }
-  return 'General';
+  return null;
 }
 
 function inferMaterialType(fileName, subFolder, explicitType) {
@@ -180,7 +129,11 @@ function inferMaterialType(fileName, subFolder, explicitType) {
     return explicitType;
   }
   const normalized = tokenizeSearchText(fileName, subFolder);
-  if (/\b(pyq|pyqs|previous\s*year|question\s*paper|qp|model\s*paper|see\s*paper|cie\s*paper)\b/i.test(normalized)) {
+  if (
+    /\b(pyq|pyqs|previous\s*year|question\s*paper|qp|model\s*paper|see\s*paper|cie\s*paper)\b/i.test(
+      normalized
+    )
+  ) {
     return 'PYQ';
   }
   if (/\b(lab|experiment|program|manual|viva|record)\b/i.test(normalized)) {
@@ -193,11 +146,6 @@ function inferMaterialType(fileName, subFolder, explicitType) {
     return 'Important Qs';
   }
   return 'Notes';
-}
-
-function normalizeUrlForDedup(rawUrl) {
-  if (!rawUrl || rawUrl === '#') return '';
-  return String(rawUrl).trim().replace(/\/+$/, '');
 }
 
 function extractDriveRows(payload) {
@@ -228,7 +176,7 @@ function buildSubjectLookup(subjectsList) {
   return lookup;
 }
 
-function normalizeDriveFile(item, subjectLookup) {
+export function normalizeDriveFile(item, subjectLookup = {}) {
   if (!item || typeof item !== 'object') return null;
 
   const fileName = String(
@@ -237,8 +185,14 @@ function normalizeDriveFile(item, subjectLookup) {
   if (!fileName) return null;
 
   const rawCodeOrName = String(
-    item.subjectCode || item.subject_code || item.subject || item.code || item.subjectName || 'GEN'
+    item.subjectCode ||
+      item.subject_code ||
+      item.subject ||
+      item.code ||
+      item.subjectName ||
+      'GEN'
   ).trim();
+
   const subMeta =
     subjectLookup[rawCodeOrName.toUpperCase()] ||
     OFFICIAL_SUBJECT_MAP[rawCodeOrName.toUpperCase()] ||
@@ -319,9 +273,7 @@ function normalizeDriveFile(item, subjectLookup) {
     subjectShortName: subMeta?.shortName || subMeta?.short_name || resolvedSubjectCode,
     accentColor: subMeta?.accentColor || subMeta?.accent_color || '#F5A623',
     module: inferredModule,
-    moduleNo: inferredModule.startsWith('Mod ')
-      ? Number(inferredModule.replace('Mod ', ''))
-      : null,
+    moduleNo: inferredModule ? Number(inferredModule.replace('Mod ', '')) : null,
     material_type: inferredType,
     type: inferredType,
     uploader:
@@ -333,10 +285,37 @@ function normalizeDriveFile(item, subjectLookup) {
       formatFileSize(item.sizeBytes || item.size) ||
       'Google Drive',
     description: subFolder ? `Drive folder: ${subFolder}` : '',
-    url: rawUrl,
+    url: previewUrl || rawUrl,
     previewUrl,
     downloadUrl,
   };
+}
+
+function deduplicateDriveNotes(driveNotes) {
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  const result = [];
+
+  for (const note of driveNotes) {
+    if (!note) continue;
+    if (note.driveId && seenIds.has(note.driveId)) continue;
+    const normUrl = String(note.previewUrl || note.url || '')
+      .trim()
+      .replace(/\/+$/, '');
+    if (normUrl && normUrl !== '#' && seenUrls.has(normUrl)) continue;
+    if (note.driveId) seenIds.add(note.driveId);
+    if (normUrl && normUrl !== '#') seenUrls.add(normUrl);
+    result.push(note);
+  }
+
+  result.sort((a, b) => {
+    const da = a.uploadedAt || '';
+    const db = b.uploadedAt || '';
+    if (da !== db) return db.localeCompare(da);
+    return 0;
+  });
+
+  return result;
 }
 
 async function fetchDriveFeedFiles() {
@@ -354,10 +333,7 @@ async function fetchDriveFeedFiles() {
       return [];
     }
     const data = await res.json();
-    const driveFiles = Array.isArray(data?.files)
-      ? data.files
-      : extractDriveRows(data);
-    return driveFiles;
+    return Array.isArray(data?.files) ? data.files : extractDriveRows(data);
   } catch (err) {
     console.warn(
       '[ClassHub] Failed to fetch live Google Drive notes feed (ensure Apps Script Web App access is set to "Anyone"):',
@@ -365,41 +341,6 @@ async function fetchDriveFeedFiles() {
     );
     return [];
   }
-}
-
-function mergeAndDeduplicateNotes(supabaseNotes, driveNotes) {
-  const seenDriveIds = new Set();
-  const seenUrls = new Set();
-
-  for (const note of supabaseNotes) {
-    if (note.driveId) seenDriveIds.add(note.driveId);
-    const normUrl = normalizeUrlForDedup(note.url);
-    if (normUrl) seenUrls.add(normUrl);
-  }
-
-  const uniqueDriveNotes = [];
-  for (const dNote of driveNotes) {
-    if (!dNote) continue;
-    if (dNote.driveId && seenDriveIds.has(dNote.driveId)) continue;
-    const normUrl = normalizeUrlForDedup(dNote.url);
-    if (normUrl && seenUrls.has(normUrl)) continue;
-    if (dNote.driveId) seenDriveIds.add(dNote.driveId);
-    if (normUrl) seenUrls.add(normUrl);
-    uniqueDriveNotes.push(dNote);
-  }
-
-  const combined = [...supabaseNotes, ...uniqueDriveNotes];
-  combined.sort((a, b) => {
-    const da = a.uploadedAt || '';
-    const db = b.uploadedAt || '';
-    if (da !== db) return db.localeCompare(da);
-    return 0;
-  });
-
-  return {
-    mergedNotes: combined,
-    uniqueDriveCount: uniqueDriveNotes.length,
-  };
 }
 
 function readCache() {
@@ -455,9 +396,6 @@ export function useClassHubData() {
   const [hasMoreLogs, setHasMoreLogs] = useState(
     () => Boolean(initialCacheRef.current?.hasMoreLogs)
   );
-  const [hasMoreNotes, setHasMoreNotes] = useState(
-    () => Boolean(initialCacheRef.current?.hasMoreNotes)
-  );
   const [totalLogsCount, setTotalLogsCount] = useState(
     () => initialCacheRef.current?.totalLogsCount ?? null
   );
@@ -468,24 +406,14 @@ export function useClassHubData() {
   const [loading, setLoading] = useState(!hasCache);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadingMoreLogs, setLoadingMoreLogs] = useState(false);
-  const [loadingMoreNotes, setLoadingMoreNotes] = useState(false);
   const [error, setError] = useState(null);
 
-  const supabaseNotesRef = useRef(
-    (initialCacheRef.current?.notes || []).filter((n) => n.source !== 'drive')
-  );
-  const driveNotesRef = useRef(
-    (initialCacheRef.current?.notes || []).filter((n) => n.source === 'drive')
-  );
-
-  // Keep latest state snapshot in a ref so targeted refreshes write accurate cache
   const snapshotRef = useRef({
     announcements,
     subjects,
     classLogs,
     notes,
     hasMoreLogs,
-    hasMoreNotes,
     totalLogsCount,
     totalNotesCount,
   });
@@ -497,7 +425,6 @@ export function useClassHubData() {
       classLogs,
       notes,
       hasMoreLogs,
-      hasMoreNotes,
       totalLogsCount,
       totalNotesCount,
     };
@@ -507,21 +434,11 @@ export function useClassHubData() {
     classLogs,
     notes,
     hasMoreLogs,
-    hasMoreNotes,
     totalLogsCount,
     totalNotesCount,
   ]);
 
   const fetchAll = useCallback(async ({ background = false } = {}) => {
-    if (!isSupabaseConfigured || !supabase) {
-      setError(
-        'Supabase environment variables (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) are missing.'
-      );
-      setLoading(false);
-      setIsRefreshing(false);
-      return;
-    }
-
     if (background) {
       setIsRefreshing(true);
     } else {
@@ -530,58 +447,59 @@ export function useClassHubData() {
     setError(null);
 
     try {
-      const [annRes, subRes, logRes, noteRes, driveRawRows] = await Promise.all([
-        supabase
-          .from('announcements')
-          .select(ANNOUNCEMENT_COLUMNS)
-          .eq('is_active', true)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('subjects')
-          .select(SUBJECT_COLUMNS)
-          .order('code', { ascending: true }),
-        supabase
-          .from('class_logs')
-          .select(CLASS_LOG_COLUMNS, { count: 'exact' })
-          .order('class_date', { ascending: false })
-          .order('created_at', { ascending: false })
-          .range(0, PAGE_SIZE - 1),
-        supabase
-          .from('notes')
-          .select(NOTE_COLUMNS, { count: 'exact' })
-          .eq('status', 'approved')
-          .order('created_at', { ascending: false })
-          .range(0, PAGE_SIZE - 1),
-        fetchDriveFeedFiles(),
-      ]);
+      const drivePromise = fetchDriveFeedFiles();
 
-      const firstError =
-        annRes.error || subRes.error || logRes.error || noteRes.error;
-      if (firstError) {
-        throw new Error(firstError.message || 'Failed to load data from Supabase.');
+      let nextAnnouncements = snapshotRef.current.announcements;
+      let nextSubjects = snapshotRef.current.subjects;
+      let nextLogs = snapshotRef.current.classLogs;
+      let nextLogsTotal = snapshotRef.current.totalLogsCount ?? nextLogs.length;
+      let nextHasMoreLogs = snapshotRef.current.hasMoreLogs;
+
+      if (isSupabaseConfigured && supabase) {
+        const [annRes, subRes, logRes] = await Promise.all([
+          supabase
+            .from('announcements')
+            .select(ANNOUNCEMENT_COLUMNS)
+            .eq('is_active', true)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('subjects')
+            .select(SUBJECT_COLUMNS)
+            .order('code', { ascending: true }),
+          supabase
+            .from('class_logs')
+            .select(CLASS_LOG_COLUMNS, { count: 'exact' })
+            .order('class_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .range(0, PAGE_SIZE - 1),
+        ]);
+
+        const firstError = annRes.error || subRes.error || logRes.error;
+        if (firstError) {
+          throw new Error(
+            firstError.message || 'Failed to load data from Supabase.'
+          );
+        }
+
+        nextAnnouncements = (annRes.data || []).map(normalizeAnnouncement);
+        nextSubjects = (subRes.data || []).map(normalizeSubject);
+        nextLogs = (logRes.data || []).map(normalizeClassLog);
+        nextLogsTotal = logRes.count ?? nextLogs.length;
+        nextHasMoreLogs = nextLogsTotal > nextLogs.length;
+      } else {
+        setError(
+          'Supabase environment variables (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY) are missing.'
+        );
       }
 
-      const nextAnnouncements = (annRes.data || []).map(normalizeAnnouncement);
-      const nextSubjects = (subRes.data || []).map(normalizeSubject);
-      const nextLogs = (logRes.data || []).map(normalizeClassLog);
-      const nextSupabaseNotes = (noteRes.data || []).map(normalizeNote);
-
+      const driveRawRows = await drivePromise;
       const subjectLookup = buildSubjectLookup(nextSubjects);
-      const nextDriveNotes = (driveRawRows || [])
-        .map((row) => normalizeDriveFile(row, subjectLookup))
-        .filter(Boolean);
-
-      supabaseNotesRef.current = nextSupabaseNotes;
-      driveNotesRef.current = nextDriveNotes;
-
-      const { mergedNotes: nextNotes, uniqueDriveCount } =
-        mergeAndDeduplicateNotes(nextSupabaseNotes, nextDriveNotes);
-
-      const nextLogsTotal = logRes.count ?? nextLogs.length;
-      const supabaseNotesTotal = noteRes.count ?? nextSupabaseNotes.length;
-      const nextNotesTotal = supabaseNotesTotal + uniqueDriveCount;
-      const nextHasMoreLogs = nextLogsTotal > nextLogs.length;
-      const nextHasMoreNotes = supabaseNotesTotal > nextSupabaseNotes.length;
+      const nextNotes = deduplicateDriveNotes(
+        (driveRawRows || [])
+          .map((row) => normalizeDriveFile(row, subjectLookup))
+          .filter(Boolean)
+      );
+      const nextNotesTotal = nextNotes.length;
 
       setAnnouncements(nextAnnouncements);
       setSubjects(nextSubjects);
@@ -590,7 +508,6 @@ export function useClassHubData() {
       setTotalLogsCount(nextLogsTotal);
       setTotalNotesCount(nextNotesTotal);
       setHasMoreLogs(nextHasMoreLogs);
-      setHasMoreNotes(nextHasMoreNotes);
 
       writeCache({
         announcements: nextAnnouncements,
@@ -600,20 +517,17 @@ export function useClassHubData() {
         totalLogsCount: nextLogsTotal,
         totalNotesCount: nextNotesTotal,
         hasMoreLogs: nextHasMoreLogs,
-        hasMoreNotes: nextHasMoreNotes,
       });
     } catch (err) {
-      setError(err?.message || 'Unable to connect to Supabase.');
+      setError(err?.message || 'Unable to load ClassHub data.');
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
   }, []);
 
-  // Targeted table refresh after Admin Studio or Note submission writes
   const refreshTable = useCallback(
     async (tableName) => {
-      if (!isSupabaseConfigured || !supabase) return;
       if (!tableName) {
         clearClassHubCache();
         return fetchAll({ background: true });
@@ -625,6 +539,27 @@ export function useClassHubData() {
 
       try {
         const snap = snapshotRef.current;
+
+        if (tableName === 'notes') {
+          const driveRawRows = await fetchDriveFeedFiles();
+          const subjectLookup = buildSubjectLookup(snap.subjects);
+          const nextNotes = deduplicateDriveNotes(
+            (driveRawRows || [])
+              .map((row) => normalizeDriveFile(row, subjectLookup))
+              .filter(Boolean)
+          );
+          const nextTotal = nextNotes.length;
+          setNotes(nextNotes);
+          setTotalNotesCount(nextTotal);
+          writeCache({
+            ...snap,
+            notes: nextNotes,
+            totalNotesCount: nextTotal,
+          });
+          return;
+        }
+
+        if (!isSupabaseConfigured || !supabase) return;
 
         if (tableName === 'announcements') {
           const { data, error: err } = await supabase
@@ -666,42 +601,6 @@ export function useClassHubData() {
             totalLogsCount: nextTotal,
             hasMoreLogs: nextHasMore,
           });
-        } else if (tableName === 'notes') {
-          const upper = Math.max(PAGE_SIZE - 1, supabaseNotesRef.current.length - 1);
-          const [{ data, count, error: err }, driveRawRows] = await Promise.all([
-            supabase
-              .from('notes')
-              .select(NOTE_COLUMNS, { count: 'exact' })
-              .eq('status', 'approved')
-              .order('created_at', { ascending: false })
-              .range(0, upper),
-            fetchDriveFeedFiles(),
-          ]);
-          if (err) throw err;
-
-          const nextSupabaseNotes = (data || []).map(normalizeNote);
-          const subjectLookup = buildSubjectLookup(snap.subjects);
-          const nextDriveNotes = (driveRawRows || [])
-            .map((row) => normalizeDriveFile(row, subjectLookup))
-            .filter(Boolean);
-
-          supabaseNotesRef.current = nextSupabaseNotes;
-          driveNotesRef.current = nextDriveNotes;
-
-          const { mergedNotes: nextNotes, uniqueDriveCount } =
-            mergeAndDeduplicateNotes(nextSupabaseNotes, nextDriveNotes);
-          const supabaseTotal = count ?? nextSupabaseNotes.length;
-          const nextTotal = supabaseTotal + uniqueDriveCount;
-          const nextHasMore = supabaseTotal > nextSupabaseNotes.length;
-          setNotes(nextNotes);
-          setTotalNotesCount(nextTotal);
-          setHasMoreNotes(nextHasMore);
-          writeCache({
-            ...snap,
-            notes: nextNotes,
-            totalNotesCount: nextTotal,
-            hasMoreNotes: nextHasMore,
-          });
         }
       } catch (err) {
         setError(err?.message || `Unable to refresh ${tableName}.`);
@@ -711,6 +610,29 @@ export function useClassHubData() {
     },
     [fetchAll]
   );
+
+  // Immediately prepend a newly uploaded Google Drive note into local state
+  const prependNote = useCallback((rawDriveItem) => {
+    const snap = snapshotRef.current;
+    const subjectLookup = buildSubjectLookup(snap.subjects);
+    const normalized = normalizeDriveFile(rawDriveItem, subjectLookup);
+    if (!normalized) return;
+
+    const existing = snap.notes.filter(
+      (n) =>
+        n.id !== normalized.id &&
+        (!normalized.driveId || n.driveId !== normalized.driveId)
+    );
+    const nextNotes = [normalized, ...existing];
+    const nextTotal = nextNotes.length;
+    setNotes(nextNotes);
+    setTotalNotesCount(nextTotal);
+    writeCache({
+      ...snap,
+      notes: nextNotes,
+      totalNotesCount: nextTotal,
+    });
+  }, []);
 
   const loadMoreClassLogs = useCallback(async () => {
     if (!supabase || loadingMoreLogs || !hasMoreLogs) return;
@@ -751,50 +673,6 @@ export function useClassHubData() {
     }
   }, [loadingMoreLogs, hasMoreLogs]);
 
-  const loadMoreNotes = useCallback(async () => {
-    if (!supabase || loadingMoreNotes || !hasMoreNotes) return;
-    setLoadingMoreNotes(true);
-    try {
-      const start = supabaseNotesRef.current.length;
-      const end = start + PAGE_SIZE - 1;
-      const { data, count, error: err } = await supabase
-        .from('notes')
-        .select(NOTE_COLUMNS, { count: 'exact' })
-        .eq('status', 'approved')
-        .order('created_at', { ascending: false })
-        .range(start, end);
-      if (err) throw err;
-
-      const batch = (data || []).map(normalizeNote);
-      const existingIds = new Set(supabaseNotesRef.current.map((n) => n.id));
-      const nextSupabaseNotes = [
-        ...supabaseNotesRef.current,
-        ...batch.filter((n) => !existingIds.has(n.id)),
-      ];
-      supabaseNotesRef.current = nextSupabaseNotes;
-
-      const { mergedNotes: merged, uniqueDriveCount } =
-        mergeAndDeduplicateNotes(nextSupabaseNotes, driveNotesRef.current);
-      const supabaseTotal = count ?? nextSupabaseNotes.length;
-      const nextTotal = supabaseTotal + uniqueDriveCount;
-      const nextHasMore = supabaseTotal > nextSupabaseNotes.length;
-
-      setNotes(merged);
-      setTotalNotesCount(nextTotal);
-      setHasMoreNotes(nextHasMore);
-      writeCache({
-        ...snapshotRef.current,
-        notes: merged,
-        totalNotesCount: nextTotal,
-        hasMoreNotes: nextHasMore,
-      });
-    } catch (err) {
-      setError(err?.message || 'Failed to load more notes.');
-    } finally {
-      setLoadingMoreNotes(false);
-    }
-  }, [loadingMoreNotes, hasMoreNotes]);
-
   useEffect(() => {
     fetchAll({ background: hasCache });
   }, [fetchAll, hasCache]);
@@ -805,17 +683,18 @@ export function useClassHubData() {
     classLogs,
     notes,
     hasMoreLogs,
-    hasMoreNotes,
+    hasMoreNotes: false,
     totalLogsCount,
     totalNotesCount,
     loading,
     isRefreshing,
     loadingMoreLogs,
-    loadingMoreNotes,
+    loadingMoreNotes: false,
     error,
     refetch: () => fetchAll({ background: true }),
     refreshTable,
+    prependNote,
     loadMoreClassLogs,
-    loadMoreNotes,
+    loadMoreNotes: async () => {},
   };
 }

@@ -6,7 +6,6 @@ import { useDebouncedValue } from './hooks/useDebouncedValue';
 import { useTheme } from './hooks/useTheme';
 import { BATCH_OPTIONS } from './data/defaultTimetable';
 import { BATCH_STORAGE_KEY } from './utils/formatters';
-import { isSupabaseConfigured, supabase } from './lib/supabaseClient';
 import Sidebar from './components/Sidebar';
 import OverviewView from './components/OverviewView';
 import WeeklyTimetableSection from './components/WeeklyTimetableSection';
@@ -57,11 +56,9 @@ export default function App() {
   const [isAdminStudioOpen, setIsAdminStudioOpen] = useState(false);
   const [isSubmitNoteOpen, setIsSubmitNoteOpen] = useState(false);
   const [submitNoteSubject, setSubmitNoteSubject] = useState('ALL');
-  const [reopenSubmitAfterAuth, setReopenSubmitAfterAuth] = useState(false);
   const [timetableVersion, setTimetableVersion] = useState(0);
   const [syllabusVersion, setSyllabusVersion] = useState(0);
   const [previewResource, setPreviewResource] = useState(null);
-  const [pendingNotesCount, setPendingNotesCount] = useState(null);
   const [toasts, setToasts] = useState([]);
 
   const {
@@ -80,6 +77,7 @@ export default function App() {
     error,
     refetch,
     refreshTable,
+    prependNote,
     loadMoreClassLogs,
     loadMoreNotes,
   } = useClassHubData();
@@ -97,42 +95,20 @@ export default function App() {
     }
   }, []);
 
-  // Fetch pending notes count only for admins (shown in KPI 2 subtext)
-  const refreshPendingCount = useCallback(async () => {
-    if (!isAdmin || !isSupabaseConfigured || !supabase) {
-      setPendingNotesCount(null);
-      return;
-    }
-    const { count, error: countErr } = await supabase
-      .from('notes')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'pending');
-    if (!countErr) {
-      setPendingNotesCount(count ?? 0);
-    }
-  }, [isAdmin]);
-
-  useEffect(() => {
-    refreshPendingCount();
-  }, [refreshPendingCount]);
-
-  useEffect(() => {
-    if (user && reopenSubmitAfterAuth) {
-      setIsAuthModalOpen(false);
-      setIsSubmitNoteOpen(true);
-      setReopenSubmitAfterAuth(false);
-    }
-  }, [user, reopenSubmitAfterAuth]);
-
   const handleOpenSubmitNote = useCallback((subjectCode = 'ALL') => {
     setSubmitNoteSubject(subjectCode || 'ALL');
     setIsSubmitNoteOpen(true);
   }, []);
 
-  const handleNoteSubmitted = useCallback(async () => {
-    await refreshTable('notes');
-    refreshPendingCount();
-  }, [refreshTable, refreshPendingCount]);
+  const handleNoteUploaded = useCallback(
+    async (uploadedDriveNote) => {
+      if (uploadedDriveNote) {
+        prependNote(uploadedDriveNote);
+      }
+      await refreshTable('notes');
+    },
+    [prependNote, refreshTable]
+  );
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -153,7 +129,6 @@ export default function App() {
     try {
       await signOut();
       setIsAdminStudioOpen(false);
-      setPendingNotesCount(null);
       addToast({
         type: 'success',
         title: 'Signed out',
@@ -192,11 +167,8 @@ export default function App() {
         return;
       }
       await refreshTable(tableName);
-      if (tableName === 'notes') {
-        refreshPendingCount();
-      }
     },
-    [refreshTable, refreshPendingCount]
+    [refreshTable]
   );
 
   return (
@@ -263,8 +235,6 @@ export default function App() {
                     notesVault={notes}
                     totalLogsCount={totalLogsCount}
                     totalNotesCount={totalNotesCount}
-                    pendingNotesCount={pendingNotesCount}
-                    isAdmin={isAdmin}
                     selectedBatch={selectedBatch}
                     onBatchChange={handleBatchChange}
                     timetableVersion={timetableVersion}
@@ -369,10 +339,7 @@ export default function App() {
         <Suspense fallback={<ModalLoadingFallback />}>
           <AuthModal
             isOpen={isAuthModalOpen}
-            onClose={() => {
-              setIsAuthModalOpen(false);
-              setReopenSubmitAfterAuth(false);
-            }}
+            onClose={() => setIsAuthModalOpen(false)}
             onSignIn={signIn}
             onSignUp={signUp}
             onToast={addToast}
@@ -389,12 +356,7 @@ export default function App() {
             initialSubjectCode={submitNoteSubject}
             user={user}
             profile={profile}
-            onSubmitted={handleNoteSubmitted}
-            onOpenAuth={() => {
-              setIsSubmitNoteOpen(false);
-              setReopenSubmitAfterAuth(true);
-              setIsAuthModalOpen(true);
-            }}
+            onUploaded={handleNoteUploaded}
             onToast={addToast}
           />
         </Suspense>
@@ -408,7 +370,9 @@ export default function App() {
             profile={profile}
             subjects={subjects}
             classLogs={classLogs}
+            notesVault={notes}
             onDataChanged={handleStudioDataChanged}
+            onNoteUploaded={handleNoteUploaded}
             onPreviewResource={setPreviewResource}
             onToast={addToast}
           />

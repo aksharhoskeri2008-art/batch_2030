@@ -1,5 +1,7 @@
-export const NOTES_STORAGE_BUCKET = 'notes';
-export const MAX_NOTE_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+import { BATCH_DRIVE_FEED_URL } from '../config/links';
+import { extractDriveFileId } from './formatters';
+
+export const MAX_NOTE_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const ACCEPTED_NOTE_EXTENSIONS = [
   '.pdf',
@@ -39,20 +41,11 @@ export const NOTE_FILE_ACCEPT_ATTR = [
   ...ACCEPTED_NOTE_MIME_TYPES,
 ].join(',');
 
-function sanitizePathSegment(value, fallback = 'file') {
-  const cleaned = String(value || '')
-    .trim()
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return cleaned || fallback;
-}
-
 export function validateNoteFile(file) {
   if (!file) return 'Please choose a file to upload.';
 
   if (file.size > MAX_NOTE_FILE_SIZE_BYTES) {
-    return 'File is larger than 50 MB. Please compress it or paste a link instead.';
+    return 'Max file size is 25 MB for direct upload — use the Google Drive folder link below for larger files.';
   }
 
   const lowerName = String(file.name || '').toLowerCase();
@@ -78,27 +71,31 @@ export function deriveTitleFromFilename(fileName) {
     .trim();
 }
 
-export function extractNoteStoragePath(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
-  try {
-    const u = new URL(rawUrl);
-    const marker = `/storage/v1/object/public/${NOTES_STORAGE_BUCKET}/`;
-    const idx = u.pathname.indexOf(marker);
-    if (idx === -1) return null;
-    return decodeURIComponent(u.pathname.slice(idx + marker.length));
-  } catch {
-    return null;
-  }
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx !== -1 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => {
+      reject(new Error('Could not read the selected file. Please try again.'));
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export async function uploadNoteFile({
-  supabase,
   file,
   subjectCode,
-  moduleNo,
+  title,
+  module,
+  materialType,
+  uploader,
 }) {
-  if (!supabase) {
-    throw new Error('Supabase is not configured.');
+  if (!BATCH_DRIVE_FEED_URL) {
+    throw new Error('Google Drive upload endpoint is not configured.');
   }
 
   const validationError = validateNoteFile(file);
@@ -106,63 +103,85 @@ export async function uploadNoteFile({
     throw new Error(validationError);
   }
 
-  const safeSubject = sanitizePathSegment(subjectCode || 'GEN', 'GEN').toUpperCase();
-  const safeMod = `mod-${sanitizePathSegment(moduleNo || '1', '1')}`;
-  const rawName = String(file.name || 'document');
-  const dotIdx = rawName.lastIndexOf('.');
-  const baseName = dotIdx > 0 ? rawName.slice(0, dotIdx) : rawName;
-  const ext = dotIdx > 0 ? rawName.slice(dotIdx).toLowerCase() : '';
-  const safeFile = `${sanitizePathSegment(baseName, 'note')}${ext}`;
-  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const storagePath = `${safeSubject}/${safeMod}/${uniqueSuffix}-${safeFile}`;
+  const base64Data = await readFileAsBase64(file);
+  const normalizedSubjectCode = String(subjectCode || 'GEN').trim().toUpperCase();
+  const cleanTitle = String(title || deriveTitleFromFilename(file.name)).trim();
+  const cleanModule = module ? String(module).trim() : null;
+  const cleanMaterialType = String(materialType || 'Notes').trim();
+  const cleanUploader = String(uploader || 'Batch 2030 Contributor').trim();
 
-  const { error: uploadError } = await supabase.storage
-    .from(NOTES_STORAGE_BUCKET)
-    .upload(storagePath, file, {
-      cacheControl: '3600',
-      upsert: false,
-      contentType: file.type || undefined,
-    });
+  // CRITICAL: Use text/plain;charset=utf-8 to avoid failing CORS preflight on Google Apps Script
+  const response = await fetch(BATCH_DRIVE_FEED_URL, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: {
+      'Content-Type': 'text/plain;charset=utf-8',
+    },
+    body: JSON.stringify({
+      fileName: file.name,
+      mimeType: file.type || 'application/pdf',
+      base64Data,
+      subjectCode: normalizedSubjectCode,
+      title: cleanTitle,
+      module: cleanModule,
+      materialType: cleanMaterialType,
+      uploader: cleanUploader,
+    }),
+  });
 
-  if (uploadError) {
-    const msg = String(uploadError.message || '').toLowerCase();
-    if (msg.includes('bucket') && msg.includes('not found')) {
-      throw new Error(
-        'The "notes" storage bucket is not set up in Supabase yet. Run supabase/notes_storage.sql in your Supabase SQL Editor to enable direct uploads.'
-      );
-    }
-    if (msg.includes('row-level security') || msg.includes('violates')) {
-      throw new Error(
-        'Upload permission denied by Supabase Storage policies. Run supabase/notes_storage.sql in your Supabase SQL Editor and make sure you are signed in.'
-      );
-    }
-    throw uploadError;
+  if (!response.ok) {
+    throw new Error(
+      `Google Drive upload failed (HTTP ${response.status}). Ensure Apps Script is deployed with access set to "Anyone".`
+    );
   }
 
-  const { data } = supabase.storage
-    .from(NOTES_STORAGE_BUCKET)
-    .getPublicUrl(storagePath);
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(
+      'Google Drive upload endpoint did not return JSON. Verify Apps Script Web App access is set to "Anyone".'
+    );
+  }
 
-  if (!data?.publicUrl) {
-    throw new Error('File uploaded, but could not generate a public preview URL.');
+  if (!data?.ok) {
+    throw new Error(data?.error || 'Google Drive upload failed. Please try again.');
+  }
+
+  const driveId =
+    data.id || extractDriveFileId(data.previewUrl || data.viewUrl || '');
+  const previewUrl =
+    data.previewUrl ||
+    (driveId ? `https://drive.google.com/file/d/${driveId}/preview` : '');
+  const downloadUrl =
+    data.downloadUrl ||
+    (driveId
+      ? `https://drive.google.com/uc?export=download&id=${driveId}`
+      : previewUrl);
+  const viewUrl =
+    data.viewUrl ||
+    (driveId ? `https://drive.google.com/file/d/${driveId}/view` : previewUrl);
+
+  if (!previewUrl) {
+    throw new Error(
+      'File uploaded to Google Drive, but no preview URL was returned.'
+    );
   }
 
   return {
-    publicUrl: data.publicUrl,
-    storagePath,
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type || null,
+    id: driveId,
+    fileName: data.fileName || file.name,
+    subjectCode: normalizedSubjectCode,
+    title: data.title || cleanTitle,
+    module: data.module || cleanModule,
+    materialType: data.materialType || cleanMaterialType,
+    uploader: data.uploader || cleanUploader,
+    sizeBytes: data.sizeBytes ?? file.size,
+    mimeType: file.type || 'application/pdf',
+    previewUrl,
+    downloadUrl,
+    viewUrl,
+    url: previewUrl,
+    updatedAt: data.updatedAt || new Date().toISOString(),
   };
-}
-
-export async function deleteNoteFile(supabase, resourceUrl) {
-  if (!supabase) return;
-  const storagePath = extractNoteStoragePath(resourceUrl);
-  if (!storagePath) return;
-  try {
-    await supabase.storage.from(NOTES_STORAGE_BUCKET).remove([storagePath]);
-  } catch {
-    // Best-effort cleanup; ignore storage errors after DB row deletion
-  }
 }
